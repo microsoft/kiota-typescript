@@ -10,7 +10,7 @@ import { Span, trace } from "@opentelemetry/api";
 
 import { getObservabilityOptionsFromRequest } from "../observabilityOptions";
 import type { FetchRequestInit } from "../utils/fetchDefinitions";
-import { deleteRequestHeader, setRequestHeader } from "../utils/headersUtil";
+import { deleteRequestHeader, getRequestHeader, setRequestHeader } from "../utils/headersUtil";
 import type { Middleware } from "./middleware";
 import { BodyInspectionOptions, BodyInspectionOptionsKey } from "./options/bodyInspectionOptions";
 import { CompressionHandlerOptions, CompressionHandlerOptionsKey } from "./options/compressionHandlerOptions";
@@ -69,13 +69,10 @@ export class CompressionHandler implements Middleware {
 	}
 
 	private async executeInternal(options: CompressionHandlerOptions, url: string, requestInit: FetchRequestInit, requestOptions?: Record<string, RequestOption>, span?: Span): Promise<Response> {
-		if (!options.ShouldCompress || requestInit.body === null || requestInit.body === undefined) {
+		if (!options.ShouldCompress || this.contentRangeBytesIsPresent(requestInit) || this.contentEncodingIsPresent(requestInit) || requestInit.body === null || requestInit.body === undefined) {
 			return this.next?.execute(url, requestInit as RequestInit, requestOptions) ?? Promise.reject(new Error("Response is undefined"));
 		}
 		const headers = new Headers(requestInit.headers);
-		if (headers.get(CompressionHandler.CONTENT_RANGE_HEADER)?.toLowerCase().includes("bytes") || headers.has(CompressionHandler.CONTENT_ENCODING_HEADER)) {
-			return this.next?.execute(url, requestInit as RequestInit, requestOptions) ?? Promise.reject(new Error("Response is undefined"));
-		}
 
 		span?.setAttribute("http.request.body.compressed", true);
 
@@ -122,6 +119,7 @@ export class CompressionHandler implements Middleware {
 		return response !== undefined && response !== null ? Promise.resolve(response) : Promise.reject(new Error("Response is undefined"));
 	}
 
+<<<<<<< HEAD
 	private isStream(body: unknown): boolean {
 		return (typeof ReadableStream !== "undefined" && body instanceof ReadableStream) || (inNodeEnv() && typeof body === "object" && body !== null && Symbol.asyncIterator in body);
 	}
@@ -140,6 +138,16 @@ export class CompressionHandler implements Middleware {
 		} catch {
 			return false;
 		}
+	}
+
+	private contentRangeBytesIsPresent(requestInit: FetchRequestInit): boolean {
+		const contentRange = getRequestHeader(requestInit, CompressionHandler.CONTENT_RANGE_HEADER);
+		return contentRange?.toLowerCase().includes("bytes") ?? false;
+	}
+
+	private contentEncodingIsPresent(requestInit: FetchRequestInit): boolean {
+		const contentEncoding = getRequestHeader(requestInit, CompressionHandler.CONTENT_ENCODING_HEADER);
+		return contentEncoding !== undefined && contentEncoding.trim().length > 0;
 	}
 
 	private getRequestBodySize(body: unknown): number {
