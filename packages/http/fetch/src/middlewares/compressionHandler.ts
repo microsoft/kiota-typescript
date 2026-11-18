@@ -33,6 +33,11 @@ export class CompressionHandler implements Middleware {
 	private static readonly CONTENT_ENCODING_HEADER = "Content-Encoding";
 
 	/**
+	 * A member holding the name of content type header
+	 */
+	private static readonly CONTENT_TYPE_HEADER = "Content-Type";
+
+	/**
 	 * Creates a new instance of the CompressionHandler class
 	 * @param handlerOptions The options for the compression handler.
 	 * @returns An instance of the CompressionHandler class
@@ -72,7 +77,6 @@ export class CompressionHandler implements Middleware {
 		if (!options.ShouldCompress || this.contentRangeBytesIsPresent(requestInit) || this.contentEncodingIsPresent(requestInit) || requestInit.body === null || requestInit.body === undefined) {
 			return this.next?.execute(url, requestInit as RequestInit, requestOptions) ?? Promise.reject(new Error("Response is undefined"));
 		}
-		const headers = new Headers(requestInit.headers);
 
 		span?.setAttribute("http.request.body.compressed", true);
 
@@ -84,15 +88,15 @@ export class CompressionHandler implements Middleware {
 		const unCompressedBodySize = this.getRequestBodySize(unCompressedBody);
 
 		const compressedBody = await this.compressRequestBody(unCompressedBody);
-		const originalHeaders = requestInit.headers;
-		requestInit.headers = !originalHeaders || Symbol.iterator in originalHeaders ? Object.fromEntries(headers) : { ...originalHeaders };
-		if (unCompressedBody instanceof URLSearchParams && !headers.has("Content-Type")) {
-			setRequestHeader(requestInit, "Content-Type", "application/x-www-form-urlencoded;charset=UTF-8");
+		let addedUrlEncodedContentType = false;
+		if (unCompressedBody instanceof URLSearchParams && !getRequestHeader(requestInit, CompressionHandler.CONTENT_TYPE_HEADER)) {
+			setRequestHeader(requestInit, CompressionHandler.CONTENT_TYPE_HEADER, "application/x-www-form-urlencoded;charset=UTF-8");
+			addedUrlEncodedContentType = true;
 		}
 
-		const contentLengthHeaders = Object.entries(requestInit.headers).filter(([name]) => name.toLowerCase() === "content-length");
-		for (const [name] of contentLengthHeaders) {
-			deleteRequestHeader(requestInit, name);
+		const contentLength = getRequestHeader(requestInit, "Content-Length");
+		if (contentLength !== undefined) {
+			deleteRequestHeader(requestInit, "Content-Length");
 		}
 		setRequestHeader(requestInit, CompressionHandler.CONTENT_ENCODING_HEADER, "gzip");
 		requestInit.body = compressedBody.compressedBody;
@@ -107,8 +111,11 @@ export class CompressionHandler implements Middleware {
 		// A 415 from a later hop must not replay the original request, which may have already been processed.
 		if (response.status === 415 && followedRedirects.get(requestInit) === redirectCount && requestInit.body === compressedBody.compressedBody && this.isResponseFromRequestUrl(url, response)) {
 			deleteRequestHeader(requestInit, CompressionHandler.CONTENT_ENCODING_HEADER);
-			for (const [name, value] of contentLengthHeaders) {
-				setRequestHeader(requestInit, name, value);
+			if (contentLength !== undefined) {
+				setRequestHeader(requestInit, "Content-Length", contentLength);
+			}
+			if (addedUrlEncodedContentType) {
+				deleteRequestHeader(requestInit, CompressionHandler.CONTENT_TYPE_HEADER);
 			}
 			requestInit.body = unCompressedBody;
 			span?.setAttribute("http.request.body.compressed", false);
@@ -119,7 +126,6 @@ export class CompressionHandler implements Middleware {
 		return response !== undefined && response !== null ? Promise.resolve(response) : Promise.reject(new Error("Response is undefined"));
 	}
 
-<<<<<<< HEAD
 	private isStream(body: unknown): boolean {
 		return (typeof ReadableStream !== "undefined" && body instanceof ReadableStream) || (inNodeEnv() && typeof body === "object" && body !== null && Symbol.asyncIterator in body);
 	}
