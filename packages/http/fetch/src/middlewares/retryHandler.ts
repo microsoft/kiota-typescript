@@ -135,7 +135,7 @@ export class RetryHandler implements Middleware {
 	private getDelay(response: FetchResponse, retryAttempts: number, delay: number): number {
 		const getRandomness = () => Number(Math.random().toFixed(3));
 		const retryAfter = response.headers !== undefined ? response.headers.get(RetryHandler.RETRY_AFTER_HEADER) : null;
-		let newDelay: number;
+		let newDelay = Number.NaN;
 		if (retryAfter !== null) {
 			// Retry-After: <http-date>
 			if (Number.isNaN(Number(retryAfter))) {
@@ -144,7 +144,8 @@ export class RetryHandler implements Middleware {
 				// Retry-After: <delay-seconds>
 				newDelay = Number(retryAfter);
 			}
-		} else {
+		}
+		if (!Number.isFinite(newDelay)) {
 			// Adding randomness to avoid retrying at a same
 			newDelay = retryAttempts >= 2 ? this.getExponentialBackOffTime(retryAttempts) + delay + getRandomness() : delay + getRandomness();
 		}
