@@ -30,12 +30,12 @@ export class TextParseNode implements ParseNode {
 			 * For consistent behavior across environments:
 			 * - In Node: We convert the base64 string to a Buffer first, then create a new
 			 *   Uint8Array from it to ensure we have a stable, independent copy
-			 * - In browsers: We convert the string directly using TextEncoder
+			 * - In browsers: We decode base64 with atob and copy each binary character to a byte
 			 *
 			 * TODO: Consider standardizing on a cross-platform UInt8Array.fromBase64 (after the API is stabilized across browsers)
 			 * in the future instead of the current environment-specific approach
 			 */
-			return inNodeEnv() ? new Uint8Array(Buffer.from(strValue, "base64")).buffer : new TextEncoder().encode(strValue).buffer;
+			return inNodeEnv() ? new Uint8Array(Buffer.from(strValue, "base64")).buffer : Uint8Array.from(atob(strValue), (character) => character.charCodeAt(0)).buffer;
 		}
 		return undefined;
 	}
