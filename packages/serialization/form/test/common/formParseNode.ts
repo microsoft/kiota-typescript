@@ -8,7 +8,7 @@
 import { assert, describe, it } from "vitest";
 
 import { DateOnly, TimeOnly } from "@microsoft/kiota-abstractions";
-import { FormParseNode } from "../../src/index";
+import { FormParseNode, FormSerializationWriter } from "../../src/index";
 import { createTestParserFromDiscriminatorValue, type TestEntity } from "../testEntity";
 
 describe("FormParseNode", () => {
@@ -50,6 +50,39 @@ describe("FormParseNode", () => {
 	it("getCollectionOfObjectValuesFromForm", () => {
 		const parseNode = new FormParseNode(testUserForm);
 		assert.throw(() => parseNode.getCollectionOfObjectValues(createTestParserFromDiscriminatorValue));
+	});
+	it.each([
+		["Senior+Engineer", "Senior Engineer"],
+		["Senior%20Engineer", "Senior Engineer"],
+		["R%26D%3D1%2B2", "R&D=1+2"],
+		["%252B%2520", "%2B%20"],
+		["caf%C3%A9", "caf\u00e9"],
+		["%6Eull", "null"],
+		["Auditor", "Auditor"],
+		["", ""],
+		["0", "0"],
+		["false", "false"],
+	])("decodes unknown field %j consistently with known fields", (encoded, expected) => {
+		const parseNode = new FormParseNode(`id=${encoded}&jobTitle=${encoded}`);
+		const entity = parseNode.getObjectValue(createTestParserFromDiscriminatorValue);
+		assert.equal(entity.id, expected);
+		assert.equal((entity as Record<string, unknown>)["jobTitle"], expected);
+	});
+	it.each([
+		["jobTitle=Senior+Engineer&jobTitle=R%26D", "Senior Engineer,R&D"],
+		["jobTitle=&jobTitle=Senior%20Engineer", ",Senior Engineer"],
+		["jobTitle=Auditor&jobTitle=Author", "Auditor,Author"],
+	])("decodes repeated unknown fields in %j without changing their representation", (raw, expected) => {
+		const entity = new FormParseNode(raw).getObjectValue(createTestParserFromDiscriminatorValue);
+		assert.equal((entity as Record<string, unknown>)["jobTitle"], expected);
+	});
+	it("decodes unknown fields serialized by the form writer", () => {
+		const writer = new FormSerializationWriter();
+		const additionalData = { "job title": "R&D + 100%", description: "%20 is literal" };
+		writer.writeAdditionalData(additionalData);
+		const raw = new TextDecoder().decode(writer.getSerializedContent());
+		const entity = new FormParseNode(raw).getObjectValue(createTestParserFromDiscriminatorValue);
+		assert.deepEqual(entity, additionalData);
 	});
 	it("returnsDefaultIfChildNodeDoesNotExist", () => {
 		const parseNode = new FormParseNode(testUserForm);

@@ -156,7 +156,7 @@ export class FormParseNode implements ParseNode {
 				if (deserializer) {
 					deserializer(new FormParseNode(v, this.backingStoreFactory));
 				} else {
-					(model as Record<string, unknown>)[k] = v;
+					(model as Record<string, unknown>)[k] = this.getStringValueFromRaw(v);
 				}
 			});
 	}
