@@ -14,7 +14,7 @@ export class TextSerializationWriter implements SerializationWriter {
 			return;
 		}
 
-		const b64 = inNodeEnv() ? Buffer.from(value).toString("base64") : btoa(new TextDecoder().decode(value));
+		const b64 = inNodeEnv() ? Buffer.from(value).toString("base64") : btoa(Array.from(new Uint8Array(value), (byte) => String.fromCharCode(byte)).join(""));
 		this.writeStringValue(key, b64);
 	}
 	private static readonly noStructuredDataMessage = "text does not support structured data";
