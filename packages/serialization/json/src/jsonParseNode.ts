@@ -19,6 +19,12 @@ export class JsonParseNode implements ParseNode {
 	) {}
 	public onBeforeAssignFieldValues: ((value: Parsable) => void) | undefined;
 	public onAfterAssignFieldValues: ((value: Parsable) => void) | undefined;
+	private createChildNode(value: unknown): JsonParseNode {
+		const node = new JsonParseNode(value, this.backingStoreFactory);
+		node.onBeforeAssignFieldValues = this.onBeforeAssignFieldValues;
+		node.onAfterAssignFieldValues = this.onAfterAssignFieldValues;
+		return node;
+	}
 	private getStringValueFromRaw(value: unknown): string | undefined {
 		return typeof value === "string" ? value : undefined;
 	}
@@ -47,7 +53,7 @@ export class JsonParseNode implements ParseNode {
 		return value instanceof Duration ? value : Duration.parse(this.getStringValueFromRaw(value));
 	}
 	public getStringValue = () => this.getStringValueFromRaw(this._jsonNode);
-	public getChildNode = (identifier: string): ParseNode | undefined => (this._jsonNode && typeof this._jsonNode === "object" && (this._jsonNode as Record<string, unknown>)[identifier] !== undefined ? new JsonParseNode((this._jsonNode as Record<string, unknown>)[identifier], this.backingStoreFactory) : undefined);
+	public getChildNode = (identifier: string): ParseNode | undefined => (this._jsonNode && typeof this._jsonNode === "object" && (this._jsonNode as Record<string, unknown>)[identifier] !== undefined ? this.createChildNode((this._jsonNode as Record<string, unknown>)[identifier]) : undefined);
 	public getBooleanValue = (): boolean | undefined => (typeof this._jsonNode === "boolean" ? this._jsonNode : undefined);
 	public getNumberValue = (): number | undefined => (typeof this._jsonNode === "number" ? this._jsonNode : undefined);
 	public getGuidValue = () => this.getGuidValueFromRaw(this._jsonNode);
@@ -116,7 +122,7 @@ export class JsonParseNode implements ParseNode {
 		if (!Array.isArray(this._jsonNode)) {
 			return undefined;
 		}
-		return this._jsonNode ? (this._jsonNode as unknown[]).map((x) => new JsonParseNode(x, this.backingStoreFactory)).map((x) => x.getObjectValue<T>(method)) : undefined;
+		return this._jsonNode ? (this._jsonNode as unknown[]).map((x) => this.createChildNode(x)).map((x) => x.getObjectValue<T>(method)) : undefined;
 	};
 
 	public getObjectValue = <T extends Parsable>(parsableFactory: ParsableFactory<T>): T => {
@@ -166,7 +172,7 @@ export class JsonParseNode implements ParseNode {
 		Object.entries(this._jsonNode).forEach(([k, v]) => {
 			const deserializer = fields[k];
 			if (deserializer) {
-				deserializer(new JsonParseNode(v, this.backingStoreFactory));
+				deserializer(this.createChildNode(v));
 			} else {
 				// there is no real way to test if the model is actually a holder or not
 				// additional properties
