@@ -110,6 +110,35 @@ describe("RetryHandler.ts", () => {
 	});
 
 	describe("getDelay", () => {
+		it.each(["not-a-date", "NaN", "Infinity", "-Infinity", "1e309"])("Should use bounded exponential backoff for invalid Retry-After %s", (retryAfter) => {
+			const random = vi.spyOn(Math, "random").mockReturnValue(0.5);
+			try {
+				const response = new Response(null, { status: 429, headers: { "Retry-After": retryAfter } });
+				assert.equal(retryHandler["getDelay"](response, 1, 10), 10.5);
+				assert.equal(retryHandler["getDelay"](response, 2, 10), 12.5);
+				assert.equal(retryHandler["getDelay"](response, 10, 10), 180.5);
+			} finally {
+				random.mockRestore();
+			}
+		});
+
+		it.each([
+			["0", 0],
+			["10", 10],
+			["1000", 180.5],
+			["Thu, 01 Jan 2026 00:02:00 GMT", 120],
+		] as const)("Should preserve a valid Retry-After %s", (retryAfter, expectedDelay) => {
+			const random = vi.spyOn(Math, "random").mockReturnValue(0.5);
+			const now = vi.spyOn(Date, "now").mockReturnValue(Date.UTC(2026, 0, 1));
+			try {
+				const response = new Response(null, { status: 429, headers: { "Retry-After": retryAfter } });
+				assert.equal(retryHandler["getDelay"](response, 1, 10), expectedDelay);
+			} finally {
+				now.mockRestore();
+				random.mockRestore();
+			}
+		});
+
 		it("Should return retry delay from the response header", () => {
 			const delay = retryHandler["getDelay"](tooManyRequestsResponseWithRetryAfterDelay, 1, 5);
 			assert.equal(delay, 10);
@@ -200,6 +229,26 @@ describe("RetryHandler.ts", () => {
 	});
 
 	describe("executeWithRetry", async () => {
+		it.each(["not-a-date", "Infinity"])("Should wait for fallback backoff before retrying with Retry-After %s", async (retryAfter) => {
+			vi.useFakeTimers();
+			const random = vi.spyOn(Math, "random").mockReturnValue(0.5);
+			try {
+				const handler = new RetryHandler(new RetryHandlerOptions({ delay: 1, maxRetries: 1 }));
+				const next = new DummyFetchHandler([new Response(null, { status: 429, headers: { "Retry-After": retryAfter } }), new Response(null, { status: 200 })]);
+				handler.next = next;
+				const pending = handler.execute("https://example.com/retry", { method: "GET" });
+				await vi.advanceTimersByTimeAsync(1499);
+				assert.lengthOf(next.requests, 1);
+				await vi.advanceTimersByTimeAsync(1);
+				assert.lengthOf(next.requests, 2);
+				assert.equal((await pending).status, 200);
+			} finally {
+				await vi.runAllTimersAsync();
+				random.mockRestore();
+				vi.useRealTimers();
+			}
+		});
+
 		it.each([
 			["application/octet-stream", 429, 1],
 			["application/json", 200, 2],
