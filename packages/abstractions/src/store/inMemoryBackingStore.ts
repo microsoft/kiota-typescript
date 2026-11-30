@@ -47,7 +47,7 @@ export class InMemoryBackingStore implements BackingStore {
 		if (this.returnOnlyChangedValues) {
 			filterableArray = filterableArray.filter(([_, v]) => v.changed);
 		}
-		return filterableArray.map(([key, value]) => {
+		return filterableArray.map(([key, { value }]) => {
 			return { key, value };
 		});
 	}
