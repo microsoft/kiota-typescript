@@ -54,7 +54,7 @@ export class InMemoryBackingStore implements BackingStore {
 	public enumerateKeysForValuesChangedToNull(): string[] {
 		const keys: string[] = [];
 		for (const [key, entry] of this.store) {
-			if (entry.changed && !entry.value) {
+			if (entry.changed && (entry.value === null || entry.value === undefined)) {
 				keys.push(key);
 			}
 		}
