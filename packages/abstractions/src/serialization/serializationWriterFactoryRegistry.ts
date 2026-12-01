@@ -25,7 +25,7 @@ export class SerializationWriterFactoryRegistry implements SerializationWriterFa
 		if (!contentType) {
 			throw new Error("content type cannot be undefined or empty");
 		}
-		const vendorSpecificContentType = contentType.split(";")[0];
+		const vendorSpecificContentType = contentType.split(";")[0].trim();
 		let factory = this.contentTypeAssociatedFactories.get(vendorSpecificContentType);
 		if (factory) {
 			return factory.getSerializationWriter(vendorSpecificContentType);

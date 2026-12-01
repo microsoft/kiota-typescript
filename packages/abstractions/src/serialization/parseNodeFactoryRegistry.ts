@@ -38,7 +38,7 @@ export class ParseNodeFactoryRegistry implements ParseNodeFactory {
 		if (!content) {
 			throw new Error("content cannot be undefined or empty");
 		}
-		const vendorSpecificContentType = contentType.split(";")[0];
+		const vendorSpecificContentType = contentType.split(";")[0].trim();
 		let factory = this.contentTypeAssociatedFactories.get(vendorSpecificContentType);
 		if (factory) {
 			return factory.getRootParseNode(vendorSpecificContentType, content);
