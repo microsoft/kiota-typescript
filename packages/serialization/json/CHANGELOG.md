@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.0.0-preview.116](https://github.com/microsoft/kiota-typescript/compare/@microsoft/kiota-serialization-json@1.0.0-preview.115...@microsoft/kiota-serialization-json@1.0.0-preview.116) (2026-12-04)
+
+
+### Bug Fixes
+
+* **abstractions:** return correct backing-store enumeration results ([#2254](https://github.com/microsoft/kiota-typescript/issues/2254)) ([2b57968](https://github.com/microsoft/kiota-typescript/commit/2b57968e8d2d8d18416165887a7abd7014a4a81f))
+* **abstractions:** trim content types before factory lookup ([#2257](https://github.com/microsoft/kiota-typescript/issues/2257)) ([eae59c2](https://github.com/microsoft/kiota-typescript/commit/eae59c27fdfe21023b41cb7aa23cbb23fb0c0022))
+* **json:** propagate parse callbacks to child nodes ([#2255](https://github.com/microsoft/kiota-typescript/issues/2255)) ([cc5deff](https://github.com/microsoft/kiota-typescript/commit/cc5deffec26a86fcba6869915060916d486097e4))
+* **serialization:** preserve browser binary byte array values ([45b7dfc](https://github.com/microsoft/kiota-typescript/commit/45b7dfc5bb77d81a338586be66918211a5c9364f))
+* **serialization:** preserve browser byte array values ([#2251](https://github.com/microsoft/kiota-typescript/issues/2251)) ([45b7dfc](https://github.com/microsoft/kiota-typescript/commit/45b7dfc5bb77d81a338586be66918211a5c9364f))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @microsoft/kiota-abstractions bumped from ^1.0.0-preview.115 to ^1.0.0-preview.116
+
 ## [1.0.0-preview.115](https://github.com/microsoft/kiota-typescript/compare/@microsoft/kiota-serialization-json@1.0.0-preview.114...@microsoft/kiota-serialization-json@1.0.0-preview.115) (2026-11-26)
 
 
