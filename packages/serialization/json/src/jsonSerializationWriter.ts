@@ -41,7 +41,7 @@ export class JsonSerializationWriter implements SerializationWriter {
 		}
 	};
 	private readonly writePropertyName = (key: string): void => {
-		this.writer.push(`"${key}":`);
+		this.writer.push(`${JSON.stringify(key)}:`);
 	};
 	public writeBooleanValue = (key?: string, value?: boolean | null): void => {
 		if (value === undefined) {
