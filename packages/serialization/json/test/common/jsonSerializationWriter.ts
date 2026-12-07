@@ -154,6 +154,13 @@ describe("JsonParseNode", () => {
 		assert.deepEqual(stringValueResult, expectedObject);
 	});
 
+	it("writes a null enum value as null", async () => {
+		const writer = new JsonSerializationWriter();
+		writer.writeObjectValue(undefined, { status: null } as TestParser, serializeTestParser);
+		const contentAsStr = new TextDecoder().decode(writer.getSerializedContent());
+		assert.isNull(JSON.parse(contentAsStr).status);
+	});
+
 	it("Test collection of enum serialization", async () => {
 		const writer = new JsonSerializationWriter();
 		const enums = [LongRunningOperationStatusObject.NotStarted, LongRunningOperationStatusObject.Succeeded];

@@ -211,6 +211,10 @@ export class JsonSerializationWriter implements SerializationWriter {
 	};
 
 	public writeEnumValue = <T>(key?: string, ...values: (T | undefined | null)[]): void => {
+		if (values.length === 1 && !this.shouldWriteValueOrNull(key, values[0])) {
+			return;
+		}
+
 		if (values.length > 0) {
 			// eslint-disable-next-line @typescript-eslint/restrict-template-expressions
 			const rawValues = values.filter((x) => x !== undefined).map((x) => `${x}`);
