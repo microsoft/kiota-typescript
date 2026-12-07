@@ -102,6 +102,28 @@ describe("FormSerializationWriter", () => {
 		assert.throw(() => formSerializationWriter.writeCollectionOfObjectValues(undefined, [testEntity]));
 	});
 
+	it("skips unset object properties", () => {
+		const writer = new FormSerializationWriter();
+		writer.writeObjectValue(undefined, {}, (w) => {
+			w.writeStringValue("name", "jane");
+			w.writeObjectValue("address", undefined, serializeTestEntity);
+			w.writeObjectValue("billing", null, serializeTestEntity);
+			w.writeCollectionOfObjectValues("orders", undefined, serializeTestEntity);
+			w.writeCollectionOfObjectValues("refunds", null, serializeTestEntity);
+		});
+		const form = new TextDecoder().decode(writer.getSerializedContent());
+		assert.equal(form, "name=jane&billing=null&refunds=null");
+	});
+
+	it("throws on nested objects", () => {
+		const writer = new FormSerializationWriter();
+		assert.throws(() =>
+			writer.writeObjectValue(undefined, {}, (w) => {
+				w.writeObjectValue("address", {}, serializeTestEntity);
+			}),
+		);
+	});
+
 	it("writesZeroNumberValue", () => {
 		const writer = new FormSerializationWriter();
 		writer.writeNumberValue("count", 0);

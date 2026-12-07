@@ -93,18 +93,19 @@ export class FormSerializationWriter implements SerializationWriter {
 
 		_values?: T[] | null,
 	): void => {
-		throw new Error(`serialization of collections is not supported with URI encoding`);
+		if (this.shouldWriteValueOrNull(_key, _values) && _values) {
+			throw new Error(`serialization of collections is not supported with URI encoding`);
+		}
 	};
 	public writeObjectValue = <T extends Parsable>(key: string | undefined, value: T | null | undefined, serializerMethod: ModelSerializerFunction<T>): void => {
-		if (++this.depth > 0) {
-			throw new Error(`serialization of nested objects is not supported with URI encoding`);
-		}
-
 		if (!this.shouldWriteValueOrNull(key, value)) {
 			return;
 		}
 
 		if (value) {
+			if (++this.depth > 0) {
+				throw new Error(`serialization of nested objects is not supported with URI encoding`);
+			}
 			if (key) {
 				this.writePropertyName(key);
 			}
