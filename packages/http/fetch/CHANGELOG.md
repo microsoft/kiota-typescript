@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.0.0-preview.116](https://github.com/microsoft/kiota-typescript/compare/@microsoft/kiota-http-fetchlibrary@1.0.0-preview.115...@microsoft/kiota-http-fetchlibrary@1.0.0-preview.116) (2026-12-08)
+
+
+### Bug Fixes
+
+* **abstractions:** trim content types before factory lookup ([#2257](https://github.com/microsoft/kiota-typescript/issues/2257)) ([eae59c2](https://github.com/microsoft/kiota-typescript/commit/eae59c27fdfe21023b41cb7aa23cbb23fb0c0022))
+* **http:** join multiple header values with a comma ([#2268](https://github.com/microsoft/kiota-typescript/issues/2268)) ([d69c07f](https://github.com/microsoft/kiota-typescript/commit/d69c07f6030682e1ae68b88fc54971e0d8d5ee84))
+* **http:** resolve relative redirect locations that contain "://" ([#2243](https://github.com/microsoft/kiota-typescript/issues/2243)) ([32bf54b](https://github.com/microsoft/kiota-typescript/commit/32bf54b8b0c41515a691c2966d8d4d5bfd154934))
+* **http:** return DateOnly, TimeOnly and Duration from sendPrimitive ([#2269](https://github.com/microsoft/kiota-typescript/issues/2269)) ([1757d7e](https://github.com/microsoft/kiota-typescript/commit/1757d7e3cba357271a67da4f28eb1bc52236ffe0))
+* **http:** use backoff for unparseable Retry-After values ([#2249](https://github.com/microsoft/kiota-typescript/issues/2249)) ([2a4f611](https://github.com/microsoft/kiota-typescript/commit/2a4f61111cce0a12f0d83760ffa89f77a990b564))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @microsoft/kiota-abstractions bumped from ^1.0.0-preview.115 to ^1.0.0-preview.116
+
 ## [1.0.0-preview.115](https://github.com/microsoft/kiota-typescript/compare/@microsoft/kiota-http-fetchlibrary@1.0.0-preview.114...@microsoft/kiota-http-fetchlibrary@1.0.0-preview.115) (2026-11-26)
 
 

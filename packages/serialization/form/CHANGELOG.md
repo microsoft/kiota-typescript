@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.0.0-preview.116](https://github.com/microsoft/kiota-typescript/compare/@microsoft/kiota-serialization-form@1.0.0-preview.115...@microsoft/kiota-serialization-form@1.0.0-preview.116) (2026-12-08)
+
+
+### Bug Fixes
+
+* **form:** decode unknown object field values ([#2253](https://github.com/microsoft/kiota-typescript/issues/2253)) ([a89f280](https://github.com/microsoft/kiota-typescript/commit/a89f280e3f53019e8415224231704fed16fa323c))
+* **form:** don't throw for unset nested objects and collections ([#2267](https://github.com/microsoft/kiota-typescript/issues/2267)) ([746c2a3](https://github.com/microsoft/kiota-typescript/commit/746c2a340ac5347614f0cdade7689b6cfe0d38ab))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @microsoft/kiota-abstractions bumped from ^1.0.0-preview.115 to ^1.0.0-preview.116
+
 ## [1.0.0-preview.115](https://github.com/microsoft/kiota-typescript/compare/@microsoft/kiota-serialization-form@1.0.0-preview.114...@microsoft/kiota-serialization-form@1.0.0-preview.115) (2026-11-26)
 
 
