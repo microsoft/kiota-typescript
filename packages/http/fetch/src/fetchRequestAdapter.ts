@@ -409,14 +409,20 @@ export class FetchRequestAdapter implements RequestAdapter {
 				}
 				spanForAttributes.setAttribute(FetchRequestAdapter.errorMappingFoundAttributeName, true);
 
-				const rootNode = await this.getRootParseNode(response);
-				let deserializedError = trace.getTracer(this.observabilityOptions.getTracerInstrumentationName()).startActiveSpan("getObjectValue", (deserializeSpan) => {
-					try {
-						return rootNode.getObjectValue(factory);
-					} finally {
-						deserializeSpan.end();
-					}
-				});
+				let deserializedError: Parsable;
+				try {
+					const rootNode = await this.getRootParseNode(response);
+					deserializedError = trace.getTracer(this.observabilityOptions.getTracerInstrumentationName()).startActiveSpan("getObjectValue", (deserializeSpan) => {
+						try {
+							return rootNode.getObjectValue(factory);
+						} finally {
+							deserializeSpan.end();
+						}
+					});
+				} catch (error) {
+					spanForAttributes.recordException(error as Error);
+					deserializedError = new DefaultApiError("the server returned an unexpected status code and the error body could not be parsed: " + statusCode);
+				}
 				spanForAttributes.setAttribute(FetchRequestAdapter.errorBodyFoundAttributeName, !!deserializedError);
 
 				if (!deserializedError) deserializedError = new DefaultApiError("unexpected error type" + typeof deserializedError);
