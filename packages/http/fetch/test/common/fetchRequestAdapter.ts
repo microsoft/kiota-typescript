@@ -5,7 +5,7 @@
  * -------------------------------------------------------------------------------------------
  */
 /* eslint-disable @typescript-eslint/no-unused-vars*/
-import { AnonymousAuthenticationProvider, HttpMethod, RequestInformation, type RequestOption } from "@microsoft/kiota-abstractions";
+import { AnonymousAuthenticationProvider, type DateOnly, type Duration, HttpMethod, RequestInformation, type RequestOption, type TimeOnly } from "@microsoft/kiota-abstractions";
 import { assert, describe, it } from "vitest";
 
 import { FetchRequestAdapter } from "../../src/fetchRequestAdapter";
@@ -132,6 +132,26 @@ describe("FetchRequestAdapter.ts", () => {
 				requestInformation.httpMethod = HttpMethod.GET;
 				const result = await requestAdapter.send(requestInformation, createMockEntityFromDiscriminatorValue, undefined);
 				assert.isDefined(result);
+			});
+		}
+	});
+	describe("send primitive", () => {
+		for (const [responseType, value] of [
+			["Duration", "PT1H"],
+			["DateOnly", "2024-05-06"],
+			["TimeOnly", "08:30:00.0000000"],
+		] as const) {
+			it(`should return a ${responseType}`, async () => {
+				const mockHttpClient = new HttpClient();
+				mockHttpClient.executeFetch = async (url: string, requestInit: RequestInit, requestOptions?: Record<string, RequestOption>) => {
+					return Promise.resolve(new Response(JSON.stringify(value), { status: 200, headers: { "Content-Type": "application/json" } } as ResponseInit));
+				};
+				const requestAdapter = new FetchRequestAdapter(new AnonymousAuthenticationProvider(), new JsonParseNodeFactory(), undefined, mockHttpClient);
+				const requestInformation = new RequestInformation();
+				requestInformation.URL = "https://www.example.com";
+				requestInformation.httpMethod = HttpMethod.GET;
+				const result = await requestAdapter.sendPrimitive<Duration | DateOnly | TimeOnly>(requestInformation, responseType, undefined);
+				assert.equal(result?.toString(), value);
 			});
 		}
 	});

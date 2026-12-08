@@ -228,6 +228,9 @@ export class FetchRequestAdapter implements RequestAdapter {
 						case "number":
 						case "boolean":
 						case "Date":
+						case "Duration":
+						case "DateOnly":
+						case "TimeOnly":
 							// eslint-disable-next-line no-case-declarations
 							const rootNode = await this.getRootParseNode(response);
 							span.setAttribute(FetchRequestAdapter.responseTypeAttributeKey, responseType);
