@@ -57,6 +57,23 @@ describe("FetchRequestAdapter.ts", () => {
 			assert.equal(executeFetchCount, 2);
 		});
 	});
+	describe("request headers", () => {
+		it("should join multiple header values with a comma", async () => {
+			const mockHttpClient = new HttpClient();
+			let headers: Record<string, string> | undefined;
+			mockHttpClient.executeFetch = async (url: string, requestInit: RequestInit, requestOptions?: Record<string, RequestOption>) => {
+				headers = requestInit.headers as Record<string, string>;
+				return Promise.resolve(new Response(null, { status: 204 } as ResponseInit));
+			};
+			const requestAdapter = new FetchRequestAdapter(new AnonymousAuthenticationProvider(), undefined, undefined, mockHttpClient);
+			const requestInformation = new RequestInformation();
+			requestInformation.URL = "https://www.example.com";
+			requestInformation.httpMethod = HttpMethod.GET;
+			requestInformation.headers.add("Prefer", "respond-async", "wait=10");
+			await requestAdapter.sendNoResponseContent(requestInformation, undefined);
+			assert.equal(headers?.prefer, "respond-async, wait=10");
+		});
+	});
 	describe("send stream returns stream", () => {
 		for (const statusCode of [200, 201, 202, 203, 206]) {
 			it(`should return stream for status code ${statusCode}`, async () => {
