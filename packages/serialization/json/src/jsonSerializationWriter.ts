@@ -18,6 +18,8 @@ export class JsonSerializationWriter implements SerializationWriter {
 		this.writeStringValue(key, b64);
 	}
 	private readonly writer: string[] = [];
+	// keys written as null in each open object, so a backed model doesn't write them twice
+	private readonly nullKeys: Set<string>[] = [];
 	private static readonly propertySeparator = `,`;
 	private readonly shouldWriteValueOrNull = <T>(key?: string, value?: T | null): boolean => {
 		if (value === null) {
@@ -82,6 +84,13 @@ export class JsonSerializationWriter implements SerializationWriter {
 	public writeTimeOnlyValue = (key?: string, value?: TimeOnly | null): void => this.writeStringValue(key, value === null ? null : value?.toString());
 	public writeDurationValue = (key?: string, value?: Duration | null): void => this.writeStringValue(key, value === null ? null : value?.toString());
 	public writeNullValue = (key?: string): void => {
+		const nullKeys = this.nullKeys[this.nullKeys.length - 1];
+		if (key && nullKeys) {
+			if (nullKeys.has(key)) {
+				return;
+			}
+			nullKeys.add(key);
+		}
 		key && this.writePropertyName(key);
 		this.writer.push(`null`);
 		key && this.writer.push(JsonSerializationWriter.propertySeparator);
@@ -193,8 +202,10 @@ export class JsonSerializationWriter implements SerializationWriter {
 
 	private readonly startObject = () => {
 		this.writer.push(`{`);
+		this.nullKeys.push(new Set<string>());
 	};
 	private readonly endObject = () => {
+		this.nullKeys.pop();
 		this.writer.push(`}`);
 	};
 	private readonly startArray = () => {
@@ -211,6 +222,10 @@ export class JsonSerializationWriter implements SerializationWriter {
 	};
 
 	public writeEnumValue = <T>(key?: string, ...values: (T | undefined | null)[]): void => {
+		if (values.length === 1 && !this.shouldWriteValueOrNull(key, values[0])) {
+			return;
+		}
+
 		if (values.length > 0) {
 			// eslint-disable-next-line @typescript-eslint/restrict-template-expressions
 			const rawValues = values.filter((x) => x !== undefined).map((x) => `${x}`);
