@@ -73,6 +73,33 @@ describe("MultipartSerializationWriter", () => {
 		const result = new TextDecoder().decode(writer.getSerializedContent());
 		assert.equal(result, `--${mpBody.getBoundary()}\r\nContent-Type: text/plain\r\nContent-Disposition: form-data; name="empty"\r\n\r\n\r\n--${mpBody.getBoundary()}--\r\n`);
 	});
+	it.each([
+		{ name: "nonzero-offset", start: 2, end: 5, expected: [0x00, 0x80, 0xff] },
+		{ name: "zero-offset", start: 0, end: 2, expected: [0x11, 0x22] },
+		{ name: "empty", start: 2, end: 2, expected: [] },
+	])("serializes only the bytes of a $name Uint8Array view", ({ start, end, expected }) => {
+		const backing = new Uint8Array([0x11, 0x22, 0x00, 0x80, 0xff, 0x33]);
+		const mpBody = new MultipartBody();
+		mpBody.addOrReplacePart("file", "application/octet-stream", backing.subarray(start, end), undefined, "file.bin");
+		const writer = new MultipartSerializationWriter();
+
+		writer.writeObjectValue(undefined, mpBody, serializeMultipartBody);
+
+		const prefix = new TextEncoder().encode(`--${mpBody.getBoundary()}\r\nContent-Type: application/octet-stream\r\nContent-Disposition: form-data; name="file"; filename="file.bin"\r\n\r\n`);
+		const suffix = new TextEncoder().encode(`\r\n--${mpBody.getBoundary()}--\r\n`);
+		assert.deepEqual(new Uint8Array(writer.getSerializedContent()), new Uint8Array([...prefix, ...expected, ...suffix]));
+	});
+	it.skipIf(typeof Buffer === "undefined")("serializes only the bytes of a Node Buffer view", () => {
+		const backing = Buffer.from("beforehelloafter");
+		const mpBody = new MultipartBody();
+		mpBody.addOrReplacePart("file", "text/plain", backing.subarray(6, 11), undefined, "file.txt");
+		const writer = new MultipartSerializationWriter();
+
+		writer.writeObjectValue(undefined, mpBody, serializeMultipartBody);
+
+		const result = new TextDecoder().decode(writer.getSerializedContent());
+		assert.equal(result, `--${mpBody.getBoundary()}\r\nContent-Type: text/plain\r\nContent-Disposition: form-data; name="file"; filename="file.txt"\r\n\r\nhello\r\n--${mpBody.getBoundary()}--\r\n`);
+	});
 	it("preserves delimiters around an empty string part", () => {
 		const mpBody = new MultipartBody();
 		mpBody.addOrReplacePart("first", "text/plain", "before");
