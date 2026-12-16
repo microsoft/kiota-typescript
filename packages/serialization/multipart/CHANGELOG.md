@@ -1,5 +1,37 @@
 # Changelog
 
+## [1.0.0-preview.117](https://github.com/microsoft/kiota-typescript/compare/@microsoft/kiota-serialization-multipart@1.0.0-preview.116...@microsoft/kiota-serialization-multipart@1.0.0-preview.117) (2026-12-16)
+
+
+### Bug Fixes
+
+* **abstractions:** respect multipart binary view boundaries ([#2275](https://github.com/microsoft/kiota-typescript/issues/2275)) ([9218295](https://github.com/microsoft/kiota-typescript/commit/921829526e4b2f1ccd5eb0b1e29d04c609032cdf)), closes [#2274](https://github.com/microsoft/kiota-typescript/issues/2274)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @microsoft/kiota-abstractions bumped from ^1.0.0-preview.116 to ^1.0.0-preview.117
+  * devDependencies
+    * @microsoft/kiota-serialization-json bumped from ^1.0.0-preview.116 to ^1.0.0-preview.117
+
+## [1.0.0-preview.116](https://github.com/microsoft/kiota-typescript/compare/@microsoft/kiota-serialization-multipart@1.0.0-preview.115...@microsoft/kiota-serialization-multipart@1.0.0-preview.116) (2026-12-08)
+
+
+### Miscellaneous Chores
+
+* **@microsoft/kiota-serialization-multipart:** Synchronize microsoft-kiota versions
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @microsoft/kiota-abstractions bumped from ^1.0.0-preview.115 to ^1.0.0-preview.116
+  * devDependencies
+    * @microsoft/kiota-serialization-json bumped from ^1.0.0-preview.115 to ^1.0.0-preview.116
+
 ## [1.0.0-preview.115](https://github.com/microsoft/kiota-typescript/compare/@microsoft/kiota-serialization-multipart@1.0.0-preview.114...@microsoft/kiota-serialization-multipart@1.0.0-preview.115) (2026-11-26)
 
 

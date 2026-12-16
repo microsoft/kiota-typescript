@@ -5,7 +5,7 @@
  * -------------------------------------------------------------------------------------------
  */
 /* eslint-disable @typescript-eslint/no-unused-vars*/
-import { AnonymousAuthenticationProvider, HttpMethod, RequestInformation, type RequestOption } from "@microsoft/kiota-abstractions";
+import { AnonymousAuthenticationProvider, type DateOnly, type Duration, HttpMethod, RequestInformation, type RequestOption, type TimeOnly } from "@microsoft/kiota-abstractions";
 import type { Span } from "@opentelemetry/api";
 import { assert, describe, it } from "vitest";
 
@@ -56,6 +56,23 @@ describe("FetchRequestAdapter.ts", () => {
 			requestInformation.httpMethod = HttpMethod.GET;
 			await requestAdapter.sendNoResponseContent(requestInformation, undefined);
 			assert.equal(executeFetchCount, 2);
+		});
+	});
+	describe("request headers", () => {
+		it("should join multiple header values with a comma", async () => {
+			const mockHttpClient = new HttpClient();
+			let headers: Record<string, string> | undefined;
+			mockHttpClient.executeFetch = async (url: string, requestInit: RequestInit, requestOptions?: Record<string, RequestOption>) => {
+				headers = requestInit.headers as Record<string, string>;
+				return Promise.resolve(new Response(null, { status: 204 } as ResponseInit));
+			};
+			const requestAdapter = new FetchRequestAdapter(new AnonymousAuthenticationProvider(), undefined, undefined, mockHttpClient);
+			const requestInformation = new RequestInformation();
+			requestInformation.URL = "https://www.example.com";
+			requestInformation.httpMethod = HttpMethod.GET;
+			requestInformation.headers.add("Prefer", "respond-async", "wait=10");
+			await requestAdapter.sendNoResponseContent(requestInformation, undefined);
+			assert.equal(headers?.prefer, "respond-async, wait=10");
 		});
 	});
 	describe("send stream returns stream", () => {
@@ -133,6 +150,26 @@ describe("FetchRequestAdapter.ts", () => {
 				requestInformation.httpMethod = HttpMethod.GET;
 				const result = await requestAdapter.send(requestInformation, createMockEntityFromDiscriminatorValue, undefined);
 				assert.isDefined(result);
+			});
+		}
+	});
+	describe("send primitive", () => {
+		for (const [responseType, value] of [
+			["Duration", "PT1H"],
+			["DateOnly", "2024-05-06"],
+			["TimeOnly", "08:30:00.0000000"],
+		] as const) {
+			it(`should return a ${responseType}`, async () => {
+				const mockHttpClient = new HttpClient();
+				mockHttpClient.executeFetch = async (url: string, requestInit: RequestInit, requestOptions?: Record<string, RequestOption>) => {
+					return Promise.resolve(new Response(JSON.stringify(value), { status: 200, headers: { "Content-Type": "application/json" } } as ResponseInit));
+				};
+				const requestAdapter = new FetchRequestAdapter(new AnonymousAuthenticationProvider(), new JsonParseNodeFactory(), undefined, mockHttpClient);
+				const requestInformation = new RequestInformation();
+				requestInformation.URL = "https://www.example.com";
+				requestInformation.httpMethod = HttpMethod.GET;
+				const result = await requestAdapter.sendPrimitive<Duration | DateOnly | TimeOnly>(requestInformation, responseType, undefined);
+				assert.equal(result?.toString(), value);
 			});
 		}
 	});

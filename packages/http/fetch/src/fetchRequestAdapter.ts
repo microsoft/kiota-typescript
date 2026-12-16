@@ -228,6 +228,9 @@ export class FetchRequestAdapter implements RequestAdapter {
 						case "number":
 						case "boolean":
 						case "Date":
+						case "Duration":
+						case "DateOnly":
+						case "TimeOnly":
 							// eslint-disable-next-line no-case-declarations
 							const rootNode = await this.getRootParseNode(response);
 							span.setAttribute(FetchRequestAdapter.responseTypeAttributeKey, responseType);
@@ -552,13 +555,7 @@ export class FetchRequestAdapter implements RequestAdapter {
 		});
 	};
 	private readonly foldHeaderValue = (value: string[] | null): string => {
-		if (!value || value.length < 1) {
-			return "";
-		} else if (value.length === 1) {
-			return value[0];
-		} else {
-			return value.reduce((acc, val) => acc + val, ",");
-		}
+		return value?.join(", ") ?? "";
 	};
 	/**
 	 * @inheritdoc
