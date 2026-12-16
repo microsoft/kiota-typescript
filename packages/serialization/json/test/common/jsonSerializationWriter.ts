@@ -165,6 +165,14 @@ describe("JsonParseNode", () => {
 		assert.equal(contentAsStr, '"enum":["notStarted","succeeded"],');
 	});
 
+	it("escapes property names", async () => {
+		const additionalData = { 'say "hi"': 1, "C:\\temp": { nested: true }, "line\nbreak": ["a"] };
+		const writer = new JsonSerializationWriter();
+		writer.writeObjectValue(undefined, { additionalData } as TestParser, serializeTestParser);
+		const contentAsStr = new TextDecoder().decode(writer.getSerializedContent());
+		assert.deepEqual(JSON.parse(contentAsStr), additionalData);
+	});
+
 	it("encodes characters properly", async () => {
 		const inputObject: TestParser = {
 			testCollection: ["2", "3"],
