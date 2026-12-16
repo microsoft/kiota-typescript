@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.0.0-preview.117](https://github.com/microsoft/kiota-typescript/compare/@microsoft/kiota-serialization-text@1.0.0-preview.116...@microsoft/kiota-serialization-text@1.0.0-preview.117) (2026-12-16)
+
+
+### Miscellaneous Chores
+
+* **@microsoft/kiota-serialization-text:** Synchronize microsoft-kiota versions
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @microsoft/kiota-abstractions bumped from ^1.0.0-preview.116 to ^1.0.0-preview.117
+
 ## [1.0.0-preview.116](https://github.com/microsoft/kiota-typescript/compare/@microsoft/kiota-serialization-text@1.0.0-preview.115...@microsoft/kiota-serialization-text@1.0.0-preview.116) (2026-12-08)
 
 

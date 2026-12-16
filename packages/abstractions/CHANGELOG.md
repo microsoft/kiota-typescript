@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.0-preview.117](https://github.com/microsoft/kiota-typescript/compare/@microsoft/kiota-abstractions@1.0.0-preview.116...@microsoft/kiota-abstractions@1.0.0-preview.117) (2026-12-16)
+
+
+### Bug Fixes
+
+* **abstractions:** respect multipart binary view boundaries ([#2275](https://github.com/microsoft/kiota-typescript/issues/2275)) ([9218295](https://github.com/microsoft/kiota-typescript/commit/921829526e4b2f1ccd5eb0b1e29d04c609032cdf)), closes [#2274](https://github.com/microsoft/kiota-typescript/issues/2274)
+
 ## [1.0.0-preview.116](https://github.com/microsoft/kiota-typescript/compare/@microsoft/kiota-abstractions@1.0.0-preview.115...@microsoft/kiota-abstractions@1.0.0-preview.116) (2026-12-08)
 
 
