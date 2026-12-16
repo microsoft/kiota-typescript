@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.0.0-preview.117](https://github.com/microsoft/kiota-typescript/compare/@microsoft/kiota-serialization-json@1.0.0-preview.116...@microsoft/kiota-serialization-json@1.0.0-preview.117) (2026-12-16)
+
+
+### Bug Fixes
+
+* **json:** escape property names when serializing ([#2266](https://github.com/microsoft/kiota-typescript/issues/2266)) ([04bcf14](https://github.com/microsoft/kiota-typescript/commit/04bcf140fe939d35a816841b3908baa19a689d36))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @microsoft/kiota-abstractions bumped from ^1.0.0-preview.116 to ^1.0.0-preview.117
+
 ## [1.0.0-preview.116](https://github.com/microsoft/kiota-typescript/compare/@microsoft/kiota-serialization-json@1.0.0-preview.115...@microsoft/kiota-serialization-json@1.0.0-preview.116) (2026-12-08)
 
 
