@@ -224,15 +224,18 @@ export class RedirectHandler implements Middleware {
 			const record: Record<string, string> = {};
 			if (typeof headers.forEach === "function") {
 				headers.forEach((value, key) => {
-					record[key] = value;
+					const lowerKey = key.toLowerCase();
+					record[lowerKey] = Object.prototype.hasOwnProperty.call(record, lowerKey) ? `${record[lowerKey]}, ${value}` : value;
 				});
 			} else if (typeof headers[Symbol.iterator] === "function") {
 				for (const [key, value] of headers as Iterable<[string, string]>) {
-					record[key] = value;
+					const lowerKey = key.toLowerCase();
+					record[lowerKey] = Object.prototype.hasOwnProperty.call(record, lowerKey) ? `${record[lowerKey]}, ${value}` : value;
 				}
 			} else if (typeof headers.entries === "function") {
 				for (const [key, value] of headers.entries()) {
-					record[key] = value;
+					const lowerKey = key.toLowerCase();
+					record[lowerKey] = Object.prototype.hasOwnProperty.call(record, lowerKey) ? `${record[lowerKey]}, ${value}` : value;
 				}
 			}
 			const originalRecord = { ...record };
@@ -262,8 +265,8 @@ export class RedirectHandler implements Middleware {
 				headers.delete(key);
 			}
 			for (const [key, value] of Object.entries(record)) {
-				const origKey = Object.keys(originalRecord).find((k) => k.toLowerCase() === key.toLowerCase());
-				if (!origKey || originalRecord[origKey] !== value) {
+				const lowerKey = key.toLowerCase();
+				if (!Object.prototype.hasOwnProperty.call(originalRecord, lowerKey) || originalRecord[lowerKey] !== value) {
 					headers.set(key, value);
 				}
 			}
@@ -271,11 +274,11 @@ export class RedirectHandler implements Middleware {
 			const tupleHeaders = headers as [string, string][];
 			const record: Record<string, string> = {};
 			for (const [key, value] of tupleHeaders) {
-				const existingKey = Object.keys(record).find((k) => k.toLowerCase() === key.toLowerCase());
-				if (existingKey) {
-					record[existingKey] = `${record[existingKey]}, ${value}`;
+				const lowerKey = key.toLowerCase();
+				if (Object.prototype.hasOwnProperty.call(record, lowerKey)) {
+					record[lowerKey] = `${record[lowerKey]}, ${value}`;
 				} else {
-					record[key] = value;
+					record[lowerKey] = value;
 				}
 			}
 			const originalRecord = { ...record };
@@ -288,15 +291,15 @@ export class RedirectHandler implements Middleware {
 				}
 			}
 			for (const [key, value] of Object.entries(record)) {
-				const origKey = Object.keys(originalRecord).find((k) => k.toLowerCase() === key.toLowerCase());
-				if (!origKey) {
+				const lowerKey = key.toLowerCase();
+				if (!Object.prototype.hasOwnProperty.call(originalRecord, lowerKey)) {
 					tupleHeaders.push([key, value]);
-				} else if (originalRecord[origKey] !== value) {
-					const firstIdx = tupleHeaders.findIndex(([k]) => k.toLowerCase() === key.toLowerCase());
+				} else if (originalRecord[lowerKey] !== value) {
+					const firstIdx = tupleHeaders.findIndex(([k]) => k.toLowerCase() === lowerKey);
 					if (firstIdx >= 0) {
 						tupleHeaders[firstIdx] = [key, value];
 						for (let i = tupleHeaders.length - 1; i > firstIdx; i--) {
-							if (tupleHeaders[i][0].toLowerCase() === key.toLowerCase()) {
+							if (tupleHeaders[i][0].toLowerCase() === lowerKey) {
 								tupleHeaders.splice(i, 1);
 							}
 						}

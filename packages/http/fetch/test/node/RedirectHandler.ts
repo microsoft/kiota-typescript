@@ -1107,4 +1107,45 @@ describe("RedirectHandler.ts", () => {
 		});
 		assert.deepEqual(tupleHeaders, [["X-Keep", "retained"]]);
 	});
+
+	it("Should remove mixed-case tuple headers when a custom scrubber deletes lowercase keys on cross-host redirect", async () => {
+		const dummyNext = new DummyFetchHandler();
+		const observedHeaders: Headers[] = [];
+		let callCount = 0;
+		dummyNext.execute = async (_url, requestInit) => {
+			callCount++;
+			observedHeaders.push(new Headers(requestInit.headers));
+			if (callCount === 1) {
+				return new Response("", {
+					status: 302,
+					headers: { Location: "https://other.example.com/target" },
+				});
+			}
+			return new Response("OK", { status: 200 });
+		};
+
+		const options = new RedirectHandlerOptions({
+			scrubSensitiveHeaders: (headers, originalUrl, newUrl) => {
+				if (new URL(originalUrl).host !== new URL(newUrl).host) {
+					delete headers["x-api-key"];
+				}
+			},
+		});
+		const handler = new RedirectHandler(options);
+		handler.next = dummyNext;
+
+		const tupleHeaders: [string, string][] = [
+			["X-Api-Key", "secret"],
+			["X-Keep", "retained"],
+		];
+		const response = await handler.execute("https://example.com/start", {
+			method: "GET",
+			headers: tupleHeaders,
+		});
+		assert.equal(response.status, 200);
+		assert.equal(observedHeaders.length, 2);
+		assert.isNull(observedHeaders[1].get("X-Api-Key"));
+		assert.equal(observedHeaders[1].get("X-Keep"), "retained");
+		assert.deepEqual(tupleHeaders, [["X-Keep", "retained"]]);
+	});
 });

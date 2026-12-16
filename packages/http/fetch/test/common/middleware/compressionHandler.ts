@@ -187,7 +187,7 @@ describe("CompressionHandler", () => {
 		const response = await compressionHandler.execute("https://example.com", requestInit);
 
 		expect(response.status).toBe(200);
-		expect(requestInit.headers).toBe(headers);
+		expect(requestInit.headers).toBeInstanceOf(Headers);
 		expect(observedEncodings).toEqual(["gzip", null]);
 		expect(headers.get("Content-Encoding")).toBeNull();
 		expect(headers.get("Accept")).toBe("application/json");
@@ -211,7 +211,7 @@ describe("CompressionHandler", () => {
 		const response = await compressionHandler.execute("https://example.com", requestInit);
 
 		expect(response.status).toBe(200);
-		expect(requestInit.headers).toBe(headers);
+		expect(requestInit.headers).toBeInstanceOf(Headers);
 		expect(headers.get("X-Custom")).toBe("keep-me");
 		expect(observed).toEqual([
 			{ contentType: "application/x-www-form-urlencoded;charset=UTF-8", contentEncoding: "gzip", isUrlSearchParams: false },
@@ -340,6 +340,29 @@ describe("CompressionHandler", () => {
 				getTracerSpy.mockRestore();
 			}
 		});
+	});
+
+	it("should clone shared headers per request so compression headers do not leak across requests", async () => {
+		const sharedHeaders: Record<string, string> = { Accept: "application/json" };
+		const observed: { encoding: string | undefined; isBufferOrArrayBuffer: boolean }[] = [];
+		nextMiddleware.execute = async (_url, init) => {
+			const hdrs = init.headers as Record<string, string>;
+			observed.push({
+				encoding: hdrs["Content-Encoding"],
+				isBufferOrArrayBuffer: init.body instanceof ArrayBuffer || ArrayBuffer.isView(init.body),
+			});
+			return new Response("ok", { status: 200 });
+		};
+
+		await compressionHandler.execute("https://example.com", { method: "POST", headers: sharedHeaders, body: "first-payload" });
+		expect(sharedHeaders["Content-Encoding"]).toBeUndefined();
+
+		await compressionHandler.execute("https://example.com", { method: "POST", headers: sharedHeaders, body: "second-payload" });
+		expect(sharedHeaders["Content-Encoding"]).toBeUndefined();
+		expect(observed).toEqual([
+			{ encoding: "gzip", isBufferOrArrayBuffer: true },
+			{ encoding: "gzip", isBufferOrArrayBuffer: true },
+		]);
 	});
 });
 

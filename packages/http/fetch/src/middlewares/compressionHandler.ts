@@ -10,7 +10,7 @@ import { Span, trace } from "@opentelemetry/api";
 
 import { getObservabilityOptionsFromRequest } from "../observabilityOptions";
 import type { FetchRequestInit } from "../utils/fetchDefinitions";
-import { deleteRequestHeader, getRequestHeader, setRequestHeader } from "../utils/headersUtil";
+import { cloneRequestHeaders, deleteRequestHeader, getRequestHeader, setRequestHeader } from "../utils/headersUtil";
 import type { Middleware } from "./middleware";
 import { BodyInspectionOptions, BodyInspectionOptionsKey } from "./options/bodyInspectionOptions";
 import { CompressionHandlerOptions, CompressionHandlerOptionsKey } from "./options/compressionHandlerOptions";
@@ -88,6 +88,7 @@ export class CompressionHandler implements Middleware {
 		const unCompressedBodySize = this.getRequestBodySize(unCompressedBody);
 
 		const compressedBody = await this.compressRequestBody(unCompressedBody);
+		requestInit.headers = cloneRequestHeaders(requestInit.headers);
 		let addedUrlEncodedContentType = false;
 		if (unCompressedBody instanceof URLSearchParams && getRequestHeader(requestInit, CompressionHandler.CONTENT_TYPE_HEADER) === undefined) {
 			setRequestHeader(requestInit, CompressionHandler.CONTENT_TYPE_HEADER, "application/x-www-form-urlencoded;charset=UTF-8");

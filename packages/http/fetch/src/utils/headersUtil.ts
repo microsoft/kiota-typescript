@@ -5,7 +5,7 @@
  * -------------------------------------------------------------------------------------------
  */
 
-import type { FetchRequestInit } from "./fetchDefinitions";
+import type { FetchHeadersInit, FetchRequestInit } from "./fetchDefinitions";
 
 /**
  * @module MiddlewareUtil
@@ -199,4 +199,42 @@ export const appendRequestHeader = (options: FetchRequestInit | RequestInit | un
 		}
 	}
 	record[key] = existingValues.length > 0 ? `${existingValues.join(separator)}${separator}${value}` : value;
+};
+
+/**
+ * Clones a HeadersInit structure while preserving its representation
+ * (Headers instance, tuple array, or plain record).
+ * @param headers - The headers structure to clone
+ * @returns A shallow-cloned HeadersInit preserving the original representation
+ */
+export const cloneRequestHeaders = <T extends HeadersInit | FetchHeadersInit | undefined>(headers: T): T => {
+	if (!headers) {
+		return undefined as T;
+	}
+	if (isHeadersLike(headers)) {
+		if (typeof Headers !== "undefined" && headers instanceof Headers) {
+			return new Headers(headers) as T;
+		}
+		if (typeof Headers !== "undefined") {
+			const cloned = new Headers();
+			if (typeof headers.forEach === "function") {
+				headers.forEach((value, key) => {
+					cloned.append(key, value);
+				});
+			} else if (typeof headers[Symbol.iterator] === "function") {
+				for (const [key, value] of headers as Iterable<[string, string]>) {
+					cloned.append(key, value);
+				}
+			} else if (typeof headers.entries === "function") {
+				for (const [key, value] of headers.entries()) {
+					cloned.append(key, value);
+				}
+			}
+			return cloned as T;
+		}
+	}
+	if (Array.isArray(headers)) {
+		return headers.map((entry) => (Array.isArray(entry) ? ([...entry] as [string, string]) : entry)) as T;
+	}
+	return { ...(headers as Record<string, string>) } as T;
 };
