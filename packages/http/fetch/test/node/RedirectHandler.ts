@@ -1100,12 +1100,13 @@ describe("RedirectHandler.ts", () => {
 			}
 			return new Response("OK", { status: 200 });
 		};
-		await handler.execute("https://example.com/start", {
+		const tupleRequestInit: RequestInit = {
 			method: "POST",
 			headers: tupleHeaders,
 			body: "{}",
-		});
-		assert.deepEqual(tupleHeaders, [["X-Keep", "retained"]]);
+		};
+		await handler.execute("https://example.com/start", tupleRequestInit);
+		assert.deepEqual(tupleRequestInit.headers, [["X-Keep", "retained"]]);
 	});
 
 	it("Should remove mixed-case tuple headers when a custom scrubber deletes lowercase keys on cross-host redirect", async () => {
@@ -1138,14 +1139,98 @@ describe("RedirectHandler.ts", () => {
 			["X-Api-Key", "secret"],
 			["X-Keep", "retained"],
 		];
-		const response = await handler.execute("https://example.com/start", {
+		const tupleRequestInit: RequestInit = {
 			method: "GET",
 			headers: tupleHeaders,
-		});
+		};
+		const response = await handler.execute("https://example.com/start", tupleRequestInit);
 		assert.equal(response.status, 200);
 		assert.equal(observedHeaders.length, 2);
 		assert.isNull(observedHeaders[1].get("X-Api-Key"));
 		assert.equal(observedHeaders[1].get("X-Keep"), "retained");
-		assert.deepEqual(tupleHeaders, [["X-Keep", "retained"]]);
+		assert.deepEqual(tupleRequestInit.headers, [["X-Keep", "retained"]]);
+	});
+
+	it("Should clone frozen tuple arrays and immutable Headers before scrubbing and body-header removal", async () => {
+		const dummyNext = new DummyFetchHandler();
+		const observedHeaders: Headers[] = [];
+		let callCount = 0;
+		dummyNext.execute = async (_url, requestInit) => {
+			callCount++;
+			observedHeaders.push(new Headers(requestInit.headers));
+			if (callCount % 2 === 1) {
+				return new Response("", {
+					status: 303,
+					headers: { Location: "https://other.example.com/target" },
+				});
+			}
+			return new Response("OK", { status: 200 });
+		};
+
+		const handler = new RedirectHandler(new RedirectHandlerOptions());
+		handler.next = dummyNext;
+
+		const frozenTuples = Object.freeze([Object.freeze(["Authorization", "Bearer secret"]), Object.freeze(["Content-Type", "application/json"]), Object.freeze(["X-Keep", "1"])]) as unknown as [string, string][];
+		const frozenResponse = await handler.execute("https://example.com/start", {
+			method: "POST",
+			headers: frozenTuples,
+			body: "{}",
+		});
+		assert.equal(frozenResponse.status, 200);
+		assert.equal(observedHeaders.length, 2);
+		assert.isNull(observedHeaders[1].get("Authorization"));
+		assert.isNull(observedHeaders[1].get("Content-Type"));
+		assert.equal(observedHeaders[1].get("X-Keep"), "1");
+
+		const immutableHeaders = new Response(null, {
+			headers: {
+				Authorization: "Bearer secret",
+				"Content-Type": "application/json",
+				"X-Keep": "1",
+			},
+		}).headers;
+		const immutableResponse = await handler.execute("https://example.com/start", {
+			method: "POST",
+			headers: immutableHeaders,
+			body: "{}",
+		});
+		assert.equal(immutableResponse.status, 200);
+		assert.equal(observedHeaders.length, 4);
+		assert.isNull(observedHeaders[3].get("Authorization"));
+		assert.isNull(observedHeaders[3].get("Content-Type"));
+		assert.equal(observedHeaders[3].get("X-Keep"), "1");
+	});
+
+	it("Should not follow redirect when header scrubbing throws", async () => {
+		const dummyNext = new DummyFetchHandler();
+		let calls = 0;
+		dummyNext.execute = async () => {
+			calls++;
+			return new Response("", {
+				status: 302,
+				headers: { Location: "https://other.example.com/target" },
+			});
+		};
+
+		const options = new RedirectHandlerOptions({
+			scrubSensitiveHeaders: () => {
+				throw new Error("scrub failed");
+			},
+		});
+		const handler = new RedirectHandler(options);
+		handler.next = dummyNext;
+
+		let caughtError: unknown;
+		try {
+			await handler.execute("https://example.com/start", {
+				method: "GET",
+				headers: { Authorization: "Bearer secret" },
+			});
+		} catch (error) {
+			caughtError = error;
+		}
+		assert.instanceOf(caughtError, Error);
+		assert.equal((caughtError as Error).message, "scrub failed");
+		assert.equal(calls, 1);
 	});
 });

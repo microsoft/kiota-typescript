@@ -14,7 +14,7 @@ import { trace } from "@opentelemetry/api";
 
 import { getObservabilityOptionsFromRequest } from "../observabilityOptions";
 import type { FetchRequestInit, FetchResponse } from "../utils/fetchDefinitions";
-import { deleteRequestHeader, isHeadersLike } from "../utils/headersUtil";
+import { cloneRequestHeaders, deleteRequestHeader, isHeadersLike } from "../utils/headersUtil";
 import type { Middleware } from "./middleware";
 import { defaultScrubSensitiveHeaders, RedirectHandlerOptionKey, RedirectHandlerOptions } from "./options/redirectHandlerOptions";
 import { followedRedirects } from "./requestRedirectState";
@@ -327,6 +327,9 @@ export class RedirectHandler implements Middleware {
 			currentOptions = requestOptions[RedirectHandlerOptionKey] as RedirectHandlerOptions;
 		}
 		(requestInit as FetchRequestInit).redirect = RedirectHandler.MANUAL_REDIRECT;
+		if (requestInit.headers) {
+			requestInit.headers = cloneRequestHeaders(requestInit.headers);
+		}
 		const obsOptions = getObservabilityOptionsFromRequest(requestOptions);
 		if (obsOptions) {
 			return trace.getTracer(obsOptions.getTracerInstrumentationName()).startActiveSpan("redirectHandler - execute", async (span) => {
