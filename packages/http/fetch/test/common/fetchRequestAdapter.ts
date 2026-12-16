@@ -6,6 +6,7 @@
  */
 /* eslint-disable @typescript-eslint/no-unused-vars*/
 import { AnonymousAuthenticationProvider, HttpMethod, RequestInformation, type RequestOption } from "@microsoft/kiota-abstractions";
+import type { Span } from "@opentelemetry/api";
 import { assert, describe, it } from "vitest";
 
 import { FetchRequestAdapter } from "../../src/fetchRequestAdapter";
@@ -236,6 +237,30 @@ describe("FetchRequestAdapter.ts", () => {
 					assert.equal(error.responseStatusCode, 502);
 					assert.equal(error.responseHeaders["client-request-id"], "example-guid");
 				}
+			});
+		}
+		for (const [name, body, expected] of [
+			["invalid json", "Bad Gateway", false],
+			["valid json", "{}", true],
+		] as const) {
+			it(`should record on the span whether the body was found for ${name}`, async () => {
+				const attributes: Record<string, unknown> = {};
+				const span = {
+					setAttribute: (key: string, value: unknown) => (attributes[key] = value),
+					setStatus: () => undefined,
+					recordException: () => undefined,
+				} as unknown as Span;
+				const response = new Response(new TextEncoder().encode(body), { status: 502 } as ResponseInit);
+				response.headers.set("Content-Type", "application/json");
+				const requestAdapter = new FetchRequestAdapter(new AnonymousAuthenticationProvider(), new JsonParseNodeFactory());
+
+				try {
+					await requestAdapter["throwIfFailedResponse"](response, { XXX: createMockEntityFromDiscriminatorValue }, span);
+					assert.fail("Should have thrown an error");
+				} catch (error) {
+					assert.equal(error.responseStatusCode, 502);
+				}
+				assert.equal(attributes[FetchRequestAdapter.errorBodyFoundAttributeName], expected);
 			});
 		}
 	});
