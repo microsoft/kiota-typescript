@@ -125,6 +125,21 @@ export class RetryHandler implements Middleware {
 	}
 
 	/**
+	 * Parses an HTTP-date. The asctime format carries no zone and is UTC (RFC 9110 section 5.6.7),
+	 * but Date parses it as local time, so it is rewritten to the IMF-fixdate format first.
+	 * @param value - The HTTP-date
+	 * @returns The time in milliseconds since the epoch, or NaN if the value is not a date
+	 */
+	private static parseHttpDate(value: string): number {
+		const asctime = /^([A-Za-z]{3}) ([A-Za-z]{3}) +(\d{1,2}) (\d{2}:\d{2}:\d{2}) (\d{4})$/.exec(value.trim());
+		if (asctime) {
+			const [, weekday, month, day, time, year] = asctime;
+			return Date.parse(`${weekday}, ${day.padStart(2, "0")} ${month} ${year} ${time} GMT`);
+		}
+		return new Date(value).getTime();
+	}
+
+	/**
 	 *
 	 * To get the delay for a retry
 	 * @param response - The response object
@@ -139,7 +154,7 @@ export class RetryHandler implements Middleware {
 		if (retryAfter !== null) {
 			// Retry-After: <http-date>
 			if (Number.isNaN(Number(retryAfter))) {
-				newDelay = Math.round((new Date(retryAfter).getTime() - Date.now()) / 1000);
+				newDelay = Math.round((RetryHandler.parseHttpDate(retryAfter) - Date.now()) / 1000);
 			} else {
 				// Retry-After: <delay-seconds>
 				newDelay = Number(retryAfter);
