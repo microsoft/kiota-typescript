@@ -14,9 +14,9 @@ import { trace } from "@opentelemetry/api";
 
 import { getObservabilityOptionsFromRequest } from "../observabilityOptions";
 import type { FetchRequestInit, FetchResponse } from "../utils/fetchDefinitions";
-import { deleteRequestHeader } from "../utils/headersUtil";
+import { cloneRequestHeaders, deleteRequestHeader, isHeadersLike } from "../utils/headersUtil";
 import type { Middleware } from "./middleware";
-import { RedirectHandlerOptionKey, RedirectHandlerOptions } from "./options/redirectHandlerOptions";
+import { defaultScrubSensitiveHeaders, RedirectHandlerOptionKey, RedirectHandlerOptions } from "./options/redirectHandlerOptions";
 import { followedRedirects } from "./requestRedirectState";
 
 /**
@@ -138,10 +138,8 @@ export class RedirectHandler implements Middleware {
 
 		fetchRequestInit.method = HttpMethod.GET;
 		delete fetchRequestInit.body;
-		for (const header of Object.keys(fetchRequestInit.headers ?? {})) {
-			if (RedirectHandler.BODY_HEADERS.has(header.toLowerCase())) {
-				deleteRequestHeader(fetchRequestInit, header);
-			}
+		for (const header of RedirectHandler.BODY_HEADERS) {
+			deleteRequestHeader(fetchRequestInit, header);
 		}
 	}
 
@@ -172,7 +170,7 @@ export class RedirectHandler implements Middleware {
 
 			// Scrub sensitive headers before following the redirect
 			if (fetchRequestInit.headers) {
-				currentOptions.scrubSensitiveHeaders(fetchRequestInit.headers, url, newUrl);
+				this.scrubHeaders(fetchRequestInit, currentOptions, url, newUrl);
 			}
 
 			this.updateRequestForRedirect(response.status, fetchRequestInit);
@@ -200,6 +198,122 @@ export class RedirectHandler implements Middleware {
 	}
 
 	/**
+	 * Scrubs sensitive headers prior to following a redirect.
+	 * If the configured scrubber is the default implementation, it operates directly on all
+	 * HeadersInit formats (Headers, tuple arrays, and records) case-insensitively.
+	 * If a custom scrubber adhering to the record-based ScrubSensitiveHeaders contract is configured,
+	 * non-record header representations are adapted to a record and any modifications (deletions or updates)
+	 * are propagated back to the underlying headers structure.
+	 * @param fetchRequestInit - The fetch request init object.
+	 * @param currentOptions - The redirect handler options.
+	 * @param originalUrl - The original request URL.
+	 * @param newUrl - The new redirect URL.
+	 */
+	private scrubHeaders(fetchRequestInit: FetchRequestInit, currentOptions: RedirectHandlerOptions, originalUrl: string, newUrl: string): void {
+		const headers = fetchRequestInit.headers;
+		if (!headers) {
+			return;
+		}
+
+		if (currentOptions.scrubSensitiveHeaders === defaultScrubSensitiveHeaders) {
+			defaultScrubSensitiveHeaders(headers, originalUrl, newUrl);
+			return;
+		}
+
+		if (isHeadersLike(headers)) {
+			const record: Record<string, string> = {};
+			if (typeof headers.forEach === "function") {
+				headers.forEach((value, key) => {
+					const lowerKey = key.toLowerCase();
+					record[lowerKey] = Object.prototype.hasOwnProperty.call(record, lowerKey) ? `${record[lowerKey]}, ${value}` : value;
+				});
+			} else if (typeof headers[Symbol.iterator] === "function") {
+				for (const [key, value] of headers as Iterable<[string, string]>) {
+					const lowerKey = key.toLowerCase();
+					record[lowerKey] = Object.prototype.hasOwnProperty.call(record, lowerKey) ? `${record[lowerKey]}, ${value}` : value;
+				}
+			} else if (typeof headers.entries === "function") {
+				for (const [key, value] of headers.entries()) {
+					const lowerKey = key.toLowerCase();
+					record[lowerKey] = Object.prototype.hasOwnProperty.call(record, lowerKey) ? `${record[lowerKey]}, ${value}` : value;
+				}
+			}
+			const originalRecord = { ...record };
+			currentOptions.scrubSensitiveHeaders(record, originalUrl, newUrl);
+			const remainingKeysLower = new Set(Object.keys(record).map((k) => k.toLowerCase()));
+			const toDelete: string[] = [];
+			if (typeof headers.forEach === "function") {
+				headers.forEach((_, key) => {
+					if (!remainingKeysLower.has(key.toLowerCase())) {
+						toDelete.push(key);
+					}
+				});
+			} else if (typeof headers[Symbol.iterator] === "function") {
+				for (const [key] of headers as Iterable<[string, string]>) {
+					if (!remainingKeysLower.has(key.toLowerCase())) {
+						toDelete.push(key);
+					}
+				}
+			} else if (typeof headers.entries === "function") {
+				for (const [key] of headers.entries()) {
+					if (!remainingKeysLower.has(key.toLowerCase())) {
+						toDelete.push(key);
+					}
+				}
+			}
+			for (const key of toDelete) {
+				headers.delete(key);
+			}
+			for (const [key, value] of Object.entries(record)) {
+				const lowerKey = key.toLowerCase();
+				if (!Object.prototype.hasOwnProperty.call(originalRecord, lowerKey) || originalRecord[lowerKey] !== value) {
+					headers.set(key, value);
+				}
+			}
+		} else if (Array.isArray(headers)) {
+			const tupleHeaders = headers as [string, string][];
+			const record: Record<string, string> = {};
+			for (const [key, value] of tupleHeaders) {
+				const lowerKey = key.toLowerCase();
+				if (Object.prototype.hasOwnProperty.call(record, lowerKey)) {
+					record[lowerKey] = `${record[lowerKey]}, ${value}`;
+				} else {
+					record[lowerKey] = value;
+				}
+			}
+			const originalRecord = { ...record };
+			currentOptions.scrubSensitiveHeaders(record, originalUrl, newUrl);
+			const remainingKeysLower = new Set(Object.keys(record).map((k) => k.toLowerCase()));
+			for (let i = tupleHeaders.length - 1; i >= 0; i--) {
+				const key = tupleHeaders[i][0];
+				if (!remainingKeysLower.has(key.toLowerCase())) {
+					tupleHeaders.splice(i, 1);
+				}
+			}
+			for (const [key, value] of Object.entries(record)) {
+				const lowerKey = key.toLowerCase();
+				if (!Object.prototype.hasOwnProperty.call(originalRecord, lowerKey)) {
+					tupleHeaders.push([key, value]);
+				} else if (originalRecord[lowerKey] !== value) {
+					const firstIdx = tupleHeaders.findIndex(([k]) => k.toLowerCase() === lowerKey);
+					if (firstIdx >= 0) {
+						tupleHeaders[firstIdx] = [key, value];
+						for (let i = tupleHeaders.length - 1; i > firstIdx; i--) {
+							if (tupleHeaders[i][0].toLowerCase() === lowerKey) {
+								tupleHeaders.splice(i, 1);
+							}
+						}
+					} else {
+						tupleHeaders.push([key, value]);
+					}
+				}
+			}
+		} else {
+			currentOptions.scrubSensitiveHeaders(headers, originalUrl, newUrl);
+		}
+	}
+
+	/**
 	 * Executes the request and returns a promise resolving the response.
 	 * @param url - The url for the request
 	 * @param requestInit - The Fetch RequestInit object.
@@ -213,9 +327,8 @@ export class RedirectHandler implements Middleware {
 			currentOptions = requestOptions[RedirectHandlerOptionKey] as RedirectHandlerOptions;
 		}
 		(requestInit as FetchRequestInit).redirect = RedirectHandler.MANUAL_REDIRECT;
-		if (requestInit.headers && Symbol.iterator in requestInit.headers) {
-			// Use a mutable record so redirects can scrub Fetch Headers and header tuples.
-			requestInit.headers = Object.fromEntries(new Headers(requestInit.headers));
+		if (requestInit.headers) {
+			requestInit.headers = cloneRequestHeaders(requestInit.headers);
 		}
 		const obsOptions = getObservabilityOptionsFromRequest(requestOptions);
 		if (obsOptions) {

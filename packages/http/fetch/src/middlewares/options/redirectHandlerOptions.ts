@@ -11,6 +11,8 @@
 
 import type { RequestOption } from "@microsoft/kiota-abstractions";
 
+import { deleteRequestHeader } from "../../utils/headersUtil";
+
 /**
  *
  * A type declaration for shouldRetry callback
@@ -23,7 +25,7 @@ export type ShouldRedirect = (response: Response) => boolean;
  * @param originalUrl - The original request URL
  * @param newUrl - The new redirect URL
  */
-export type ScrubSensitiveHeaders = (headers: Record<string, string>, originalUrl: string, newUrl: string) => void;
+export type ScrubSensitiveHeaders = (headers: HeadersInit, originalUrl: string, newUrl: string) => void;
 
 export const RedirectHandlerOptionKey = "RedirectHandlerOption";
 
@@ -47,33 +49,33 @@ export interface RedirectHandlerOptionsParams {
  * @param originalUrl - The original request URL
  * @param newUrl - The new redirect URL
  */
-export const defaultScrubSensitiveHeaders: ScrubSensitiveHeaders = (headers: Record<string, string>, originalUrl: string, newUrl: string) => {
+export const defaultScrubSensitiveHeaders: ScrubSensitiveHeaders = (headers: HeadersInit, originalUrl: string, newUrl: string): void => {
 	if (!headers || !originalUrl || !newUrl) {
 		return;
 	}
 
+	let originalUri: URL;
+	let newUri: URL;
 	try {
-		const originalUri = new URL(originalUrl);
-		const newUri = new URL(newUrl);
-
-		// Remove Authorization, Cookie, and Proxy-Authorization headers if the request's scheme or host changes.
-		// Header keys must be matched case-insensitively because FetchRequestAdapter.getRequestFromRequestInformation
-		// lower-cases every header key before the headers object reaches this middleware, so PascalCase
-		// property deletes such as `delete headers.Authorization` would otherwise be a no-op.
-		const isDifferentHostOrScheme = originalUri.host.toLowerCase() !== newUri.host.toLowerCase() || originalUri.protocol.toLowerCase() !== newUri.protocol.toLowerCase();
-
-		if (isDifferentHostOrScheme) {
-			for (const key of Object.keys(headers)) {
-				const lower = key.toLowerCase();
-				if (lower === "authorization" || lower === "cookie" || lower === "proxy-authorization") {
-					delete headers[key];
-				}
-			}
-		}
+		originalUri = new URL(originalUrl);
+		newUri = new URL(newUrl);
 	} catch {
 		// If URL parsing fails, don't modify headers
 		// This handles cases where invalid URLs are passed
 		return;
+	}
+
+	// Remove Authorization, Cookie, and Proxy-Authorization headers if the request's scheme or host changes.
+	// Header keys must be matched case-insensitively because FetchRequestAdapter.getRequestFromRequestInformation
+	// lower-cases every header key before the headers object reaches this middleware, so PascalCase
+	// property deletes such as `delete headers.Authorization` would otherwise be a no-op.
+	const isDifferentHostOrScheme = originalUri.host.toLowerCase() !== newUri.host.toLowerCase() || originalUri.protocol.toLowerCase() !== newUri.protocol.toLowerCase();
+
+	if (isDifferentHostOrScheme) {
+		const dummyInit = { headers };
+		deleteRequestHeader(dummyInit, "authorization");
+		deleteRequestHeader(dummyInit, "cookie");
+		deleteRequestHeader(dummyInit, "proxy-authorization");
 	}
 };
 
