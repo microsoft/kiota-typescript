@@ -34,4 +34,10 @@ describe("ParseGuidString", () => {
 		const v5Guid = parseGuidString(v5);
 		assert.isDefined(v5Guid);
 	});
+
+	it("rejects strings with non-hexadecimal characters", () => {
+		assert.isUndefined(parseGuidString("zzzzzzzz-zzzz-zzzz-zzzz-zzzzzzzzzzzz"));
+		assert.isUndefined(parseGuidString("0f8fad5b-d9cb-469f-a165-70867728950g"));
+		assert.equal(parseGuidString("0F8FAD5B-D9CB-469F-A165-70867728950E"), "0F8FAD5B-D9CB-469F-A165-70867728950E");
+	});
 });
