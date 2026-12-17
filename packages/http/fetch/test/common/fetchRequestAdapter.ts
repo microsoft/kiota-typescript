@@ -282,10 +282,11 @@ describe("FetchRequestAdapter.ts", () => {
 		] as const) {
 			it(`should record on the span whether the body was found for ${name}`, async () => {
 				const attributes: Record<string, unknown> = {};
+				const exceptions: Error[] = [];
 				const span = {
 					setAttribute: (key: string, value: unknown) => (attributes[key] = value),
 					setStatus: () => undefined,
-					recordException: () => undefined,
+					recordException: (error: Error) => exceptions.push(error),
 				} as unknown as Span;
 				const response = new Response(new TextEncoder().encode(body), { status: 502 } as ResponseInit);
 				response.headers.set("Content-Type", "application/json");
@@ -298,6 +299,10 @@ describe("FetchRequestAdapter.ts", () => {
 					assert.equal(error.responseStatusCode, 502);
 				}
 				assert.equal(attributes[FetchRequestAdapter.errorBodyFoundAttributeName], expected);
+				assert.equal(
+					exceptions.some((error) => error instanceof SyntaxError),
+					!expected,
+				);
 			});
 		}
 	});
