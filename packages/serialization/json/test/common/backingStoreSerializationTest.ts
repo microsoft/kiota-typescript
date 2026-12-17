@@ -29,3 +29,25 @@ it("serializes changed falsy values without duplicate null properties", () => {
 	const content = new TextDecoder().decode(writer.getSerializedContent());
 	assert.equal(content, '{"cleared":null,"removed":null,"enabled":false,"count":0,"name":""}');
 });
+
+it("writes values changed to null once", () => {
+	const backingStore = new InMemoryBackingStore();
+	backingStore.set("status", "notStarted");
+	backingStore.set("name", "name");
+	backingStore.initializationCompleted = true;
+	backingStore.set("status", null);
+	backingStore.set("name", null);
+
+	const factory = new BackingStoreSerializationWriterProxyFactory(new JsonSerializationWriterFactory());
+	const writer = factory.getSerializationWriter("application/json");
+	writer.writeObjectValue(undefined, { backingStore }, (serializer, model) => {
+		serializer.writeEnumValue("status", model?.backingStore?.get<string>("status"));
+		serializer.writeStringValue("name", model?.backingStore?.get<string>("name"));
+		serializer.writeObjectValue("nested", { status: null }, (nestedSerializer, nested) => {
+			nestedSerializer.writeEnumValue("status", nested?.status);
+		});
+	});
+
+	const content = new TextDecoder().decode(writer.getSerializedContent());
+	assert.equal(content, '{"status":null,"name":null,"nested":{"status":null}}');
+});
