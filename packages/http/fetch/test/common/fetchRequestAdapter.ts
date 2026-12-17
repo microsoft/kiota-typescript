@@ -6,6 +6,7 @@
  */
 /* eslint-disable @typescript-eslint/no-unused-vars*/
 import { AnonymousAuthenticationProvider, type DateOnly, type Duration, HttpMethod, RequestInformation, type RequestOption, type TimeOnly } from "@microsoft/kiota-abstractions";
+import type { Span } from "@opentelemetry/api";
 import { assert, describe, it } from "vitest";
 
 import { FetchRequestAdapter } from "../../src/fetchRequestAdapter";
@@ -244,6 +245,66 @@ describe("FetchRequestAdapter.ts", () => {
 				assert.equal(error.responseHeaders["client-request-id"], "example-guid");
 			}
 		});
+	});
+	describe("Throws API error when the error body can't be parsed", () => {
+		for (const [name, body, contentType] of [
+			["html", "<h1>Bad Gateway</h1>", "text/html"],
+			["invalid json", "Bad Gateway", "application/json"],
+			["empty", "", undefined],
+		] as const) {
+			it(`should keep the status code and headers for a body that is ${name}`, async () => {
+				const mockHttpClient = new HttpClient();
+				mockHttpClient.executeFetch = async (url: string, requestInit: RequestInit, requestOptions?: Record<string, RequestOption>) => {
+					const response = new Response(new TextEncoder().encode(body), {
+						status: 502,
+					} as ResponseInit);
+					if (contentType) response.headers.set("Content-Type", contentType);
+					response.headers.set("client-request-id", "example-guid");
+					return Promise.resolve(response);
+				};
+				const requestAdapter = new FetchRequestAdapter(new AnonymousAuthenticationProvider(), new JsonParseNodeFactory(), undefined, mockHttpClient);
+				const requestInformation = new RequestInformation();
+				requestInformation.URL = "https://www.example.com";
+				requestInformation.httpMethod = HttpMethod.GET;
+
+				try {
+					await requestAdapter.sendNoResponseContent(requestInformation, { XXX: createMockEntityFromDiscriminatorValue });
+					assert.fail("Should have thrown an error");
+				} catch (error) {
+					assert.equal(error.responseStatusCode, 502);
+					assert.equal(error.responseHeaders["client-request-id"], "example-guid");
+				}
+			});
+		}
+		for (const [name, body, expected] of [
+			["invalid json", "Bad Gateway", false],
+			["valid json", "{}", true],
+		] as const) {
+			it(`should record on the span whether the body was found for ${name}`, async () => {
+				const attributes: Record<string, unknown> = {};
+				const exceptions: Error[] = [];
+				const span = {
+					setAttribute: (key: string, value: unknown) => (attributes[key] = value),
+					setStatus: () => undefined,
+					recordException: (error: Error) => exceptions.push(error),
+				} as unknown as Span;
+				const response = new Response(new TextEncoder().encode(body), { status: 502 } as ResponseInit);
+				response.headers.set("Content-Type", "application/json");
+				const requestAdapter = new FetchRequestAdapter(new AnonymousAuthenticationProvider(), new JsonParseNodeFactory());
+
+				try {
+					await requestAdapter["throwIfFailedResponse"](response, { XXX: createMockEntityFromDiscriminatorValue }, span);
+					assert.fail("Should have thrown an error");
+				} catch (error) {
+					assert.equal(error.responseStatusCode, 502);
+				}
+				assert.equal(attributes[FetchRequestAdapter.errorBodyFoundAttributeName], expected);
+				assert.equal(
+					exceptions.some((error) => error instanceof SyntaxError),
+					!expected,
+				);
+			});
+		}
 	});
 	describe("returns null on 3XX responses without location header", () => {
 		it("should not throw API error when 3XX response with no Location header", async () => {
