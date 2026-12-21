@@ -4,7 +4,8 @@
  * See License in the project root for license information.
  * -------------------------------------------------------------------------------------------
  */
-import { inNodeEnv } from "../utils";
+import { resolveRequestUrl } from "./resolveRequestUrl";
+
 const localhostStrings: Set<string> = new Set<string>(["localhost", "[::1]", "::1", "127.0.0.1"]);
 
 /**
@@ -12,20 +13,10 @@ const localhostStrings: Set<string> = new Set<string>(["localhost", "[::1]", "::
  * @param url - The url to validate.
  */
 export const validateProtocol = (url: string): void => {
-	if (!isLocalhostUrl(url) && !url.toLocaleLowerCase().startsWith("https://") && !windowUrlStartsWithHttps()) {
+	const parsed = resolveRequestUrl(url);
+	if (!parsed || (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && localhostStrings.has(parsed.hostname)))) {
 		throw new Error("Authentication scheme can only be used with https requests");
 	}
-};
-
-/**
- * Checks if the window url starts with https.
- * @returns True if the window url starts with https, false otherwise.
- */
-const windowUrlStartsWithHttps = (): boolean => {
-	if (!inNodeEnv()) {
-		return window.location.protocol.toLocaleLowerCase() === "https:";
-	}
-	return false;
 };
 
 /**

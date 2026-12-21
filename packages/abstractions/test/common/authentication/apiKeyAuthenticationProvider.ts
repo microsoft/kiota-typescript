@@ -5,12 +5,53 @@
  * -------------------------------------------------------------------------------------------
  */
 
-import { assert, describe, it } from "vitest";
+import { assert, describe, beforeEach, afterEach, it, vi } from "vitest";
 
 import { ApiKeyAuthenticationProvider, ApiKeyLocation } from "../../../src/authentication";
 import { RequestInformation } from "../../../src/requestInformation";
+import { inNodeEnv } from "../../../src/utils/inNodeEnv";
+
+vi.mock("../../../src/utils/inNodeEnv", () => ({
+	inNodeEnv: vi.fn(),
+}));
 
 describe("ApiKeyAuthenticationProvider", () => {
+	beforeEach(() => {
+		vi.mocked(inNodeEnv).mockReturnValue(false);
+		if (typeof document === "undefined") {
+			vi.stubGlobal("document", {
+				get baseURI() {
+					return "https://app.example.test/view";
+				},
+			});
+		} else {
+			vi.spyOn(document, "baseURI", "get").mockReturnValue("https://app.example.test/view");
+		}
+	});
+
+	afterEach(() => {
+		vi.restoreAllMocks();
+		vi.unstubAllGlobals();
+	});
+
+	it.each([ApiKeyLocation.Header, ApiKeyLocation.QueryParameter])("Does not attach credentials to a relative URL outside the allowed browser host (%s)", async (location) => {
+		const provider = new ApiKeyAuthenticationProvider("key", "param", location, new Set(["example.com"]));
+		const request = new RequestInformation();
+		request.URL = "/example.com/path";
+		await provider.authenticateRequest(request);
+		assert.equal(request.URL, "/example.com/path");
+		assert.isNull(request.headers.tryGetValue("param"));
+	});
+
+	it.each([ApiKeyLocation.Header, ApiKeyLocation.QueryParameter])("Rejects HTTP before attaching credentials on an HTTPS page (%s)", (location) => {
+		const provider = new ApiKeyAuthenticationProvider("key", "param", location, new Set(["example.com"]));
+		const request = new RequestInformation();
+		request.URL = "http://example.com/path";
+		assert.throws(() => provider.authenticateRequest(request), "Authentication scheme can only be used with https requests");
+		assert.equal(request.URL, "http://example.com/path");
+		assert.isNull(request.headers.tryGetValue("param"));
+	});
+
 	it("Throws on invalid initialization", () => {
 		assert.throws(() => new ApiKeyAuthenticationProvider("", "param", ApiKeyLocation.QueryParameter));
 		assert.throws(() => new ApiKeyAuthenticationProvider("param", "", ApiKeyLocation.QueryParameter));

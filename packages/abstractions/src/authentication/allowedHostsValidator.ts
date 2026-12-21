@@ -5,6 +5,8 @@
  * -------------------------------------------------------------------------------------------
  */
 
+import { resolveRequestUrl } from "./resolveRequestUrl";
+
 /**
  * Maintains a list of valid hosts and allows authentication providers to
  * check whether a host is valid before authenticating a request
@@ -42,25 +44,11 @@ export class AllowedHostsValidator {
 	public isUrlHostValid(url: string): boolean {
 		if (!url) return false;
 		if (this.allowedHosts.size === 0) return true;
-		const defaultProtocol = typeof window !== "undefined" ? window.location.protocol : "https:";
-		const candidate = url.includes("://") ? url : !url.startsWith("http") ? `${defaultProtocol}//${url.replace(/^\/\//, "")}` : undefined;
-		if (candidate) {
-			let parsed: URL;
-			try {
-				parsed = new URL(candidate);
-			} catch {
-				return false;
-			}
-			// reject userinfo outright, it can be used to spoof the host
-			if (parsed.username || parsed.password) {
-				return false;
-			}
-			return this.isHostValid(parsed.hostname);
+		const parsed = resolveRequestUrl(url);
+		if (!parsed || parsed.username || parsed.password) {
+			return false;
 		}
-		if (typeof window !== "undefined" && window.location?.host) {
-			return this.isHostValid(window.location.host);
-		}
-		return false;
+		return this.isHostValid(parsed.hostname);
 	}
 	private isHostValid(host: string): boolean {
 		const normalizedHost = host.toLowerCase();

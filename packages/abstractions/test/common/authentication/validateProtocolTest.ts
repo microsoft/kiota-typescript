@@ -6,12 +6,62 @@
  */
 
 import { validateProtocol, isLocalhostUrl } from "../../../src/authentication";
-import { describe, it, expect } from "vitest";
+import { inNodeEnv } from "../../../src/utils/inNodeEnv";
+import { describe, beforeEach, afterEach, it, expect, vi } from "vitest";
+
+vi.mock("../../../src/utils/inNodeEnv", () => ({
+	inNodeEnv: vi.fn(),
+}));
 
 describe("validateProtocol", () => {
-	// TODO: fix this test
+	beforeEach(() => {
+		vi.mocked(inNodeEnv).mockReturnValue(false);
+		if (typeof document === "undefined") {
+			vi.stubGlobal("document", {
+				get baseURI() {
+					return "https://app.example.test/view";
+				},
+			});
+		} else {
+			vi.spyOn(document, "baseURI", "get").mockReturnValue("https://app.example.test/view");
+		}
+	});
+
+	afterEach(() => {
+		vi.restoreAllMocks();
+		vi.unstubAllGlobals();
+	});
+
 	it("should throw an error for non-https and non-localhost URLs", () => {
 		expect(() => validateProtocol("http://example.com")).to.throw("Authentication scheme can only be used with https requests");
+	});
+
+	it.each(["HTTP://example.com", "ftp://example.com", "javascript:alert(1)", "data:text/plain,value", "https://", "ftp://localhost"])("should reject insecure or invalid URLs even on an HTTPS page: %s", (url) => {
+		expect(() => validateProtocol(url)).to.throw("Authentication scheme can only be used with https requests");
+	});
+
+	it.each(["/path", "path", "//example.com/path"])("should allow relative URLs resolved to HTTPS: %s", (url) => {
+		expect(() => validateProtocol(url)).to.not.throw();
+	});
+
+	it.each(["/path", "path", "//example.com/path"])("should reject relative URLs resolved against an HTTP document base: %s", (url) => {
+		vi.spyOn(document, "baseURI", "get").mockReturnValue("http://example.com/base/");
+		expect(() => validateProtocol(url)).to.throw("Authentication scheme can only be used with https requests");
+	});
+
+	it("should allow HTTPS URLs even with an HTTP document base", () => {
+		vi.spyOn(document, "baseURI", "get").mockReturnValue("http://example.com/base/");
+		expect(() => validateProtocol("https://example.com/path")).to.not.throw();
+	});
+
+	it("should allow relative URLs resolved to HTTP localhost", () => {
+		vi.spyOn(document, "baseURI", "get").mockReturnValue("http://localhost:3000/base/");
+		expect(() => validateProtocol("/path")).to.not.throw();
+	});
+
+	it.each(["/path", "example.com/path", "//example.com/path"])("should reject relative URLs in Node.js: %s", (url) => {
+		vi.mocked(inNodeEnv).mockReturnValue(true);
+		expect(() => validateProtocol(url)).to.throw("Authentication scheme can only be used with https requests");
 	});
 
 	it("should not throw an error for https URLs", () => {
