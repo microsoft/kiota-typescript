@@ -7,7 +7,7 @@
 
 import { type AccessToken, ClientSecretCredential } from "@azure/identity";
 import { BaseBearerTokenAuthenticationProvider, RequestInformation } from "@microsoft/kiota-abstractions";
-import { assert, describe, it } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 import * as sinon from "sinon";
 
 import { AzureIdentityAuthenticationProvider } from "../src";
@@ -35,6 +35,19 @@ describe("Test authentication using @azure/identity", () => {
 		const accessTokenProvider = new AzureIdentityAccessTokenProvider(clientCredential, scopes, undefined, new Set<string>(["graph.microsoft.com"]));
 		const access = await accessTokenProvider.getAuthorizationToken("https://graph.microsoft.com/v1.0");
 		assert.equal(access, accessToken.token);
+	});
+
+	it.skipIf(typeof document === "undefined")("derives the default scope from the resolved browser request URL", async () => {
+		const base = vi.spyOn(document, "baseURI", "get").mockReturnValue("https://api.example.test/app/");
+		try {
+			const getToken = vi.fn().mockResolvedValue({ token: "dummy_valid_token", expiresOnTimestamp: 1 });
+			const provider = new AzureIdentityAccessTokenProvider({ getToken }, undefined, undefined, new Set(["api.example.test"]));
+
+			expect(await provider.getAuthorizationToken("/v1/items")).toBe("dummy_valid_token");
+			expect(getToken).toHaveBeenCalledExactlyOnceWith(["https://api.example.test/.default"], expect.anything());
+		} finally {
+			base.mockRestore();
+		}
 	});
 
 	it("AccessToken is appended correctly in header by AzureIdentityAuthenticationProvider", async () => {

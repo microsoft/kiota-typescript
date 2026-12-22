@@ -73,39 +73,12 @@ export class AzureIdentityAccessTokenProvider implements AccessTokenProvider {
 			localOptions.claims = decodedClaims;
 		}
 		if (this.scopes.length === 0) {
-			const [scheme, host] = this.getSchemeAndHostFromUrl(url);
-			this.scopes.push(`${scheme}://${host}/.default`);
+			const baseUrl = !inNodeEnv() && typeof document !== "undefined" ? document.baseURI : undefined;
+			this.scopes.push(`${new URL(url, baseUrl).origin}/.default`);
 		}
 		span?.setAttribute("com.microsoft.kiota.authentication.scopes", this.scopes.join(","));
 		const result = await this.credentials.getToken(this.scopes, localOptions);
 		return result?.token ?? "";
-	};
-	private readonly getSchemeAndHostFromUrl = (url: string): string[] => {
-		const urlParts = url.split("://");
-		if (urlParts.length === 0) {
-			// relative url
-			return [this.getSchemeFromLocation(), this.getHostFromLocation()];
-		} else if (urlParts.length === 1) {
-			// protocol relative url
-			return [this.getSchemeFromLocation(), urlParts[0].split("/")[0]];
-		} else if (urlParts.length >= 2) {
-			// absolute url
-			return [urlParts[0], urlParts[1].split("/")[0]];
-		} else {
-			throw new Error("invalid url");
-		}
-	};
-	private readonly getSchemeFromLocation = (): string => {
-		if (!inNodeEnv()) {
-			return window.location.protocol.replace(":", "");
-		}
-		return "";
-	};
-	private readonly getHostFromLocation = (): string => {
-		if (!inNodeEnv()) {
-			return window.location.host;
-		}
-		return "";
 	};
 	/**
 	 * @inheritdoc
