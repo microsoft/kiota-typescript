@@ -5,11 +5,12 @@
  * -------------------------------------------------------------------------------------------
  */
 
-import { type ApiError, type AuthenticationProvider, type BackingStoreFactory, InMemoryBackingStoreFactory, type DateOnly, DefaultApiError, type Duration, enableBackingStoreForParseNodeFactory, enableBackingStoreForSerializationWriterFactory, type ErrorMappings, inNodeEnv, type Parsable, type ParsableFactory, type ParseNode, type ParseNodeFactory, ParseNodeFactoryRegistry, type PrimitiveTypesForDeserialization, type PrimitiveTypesForDeserializationForCollection, type PrimitiveTypesForDeserializationType, type PrimitiveTypesForDeserializationTypeForCollection, type RequestAdapter, type RequestInformation, type ResponseHandler, type ResponseHandlerOption, ResponseHandlerOptionKey, type SerializationWriterFactory, SerializationWriterFactoryRegistry, type TimeOnly } from "@microsoft/kiota-abstractions";
+import { type ApiError, type AuthenticationProvider, type BackingStoreFactory, InMemoryBackingStoreFactory, type DateOnly, DefaultApiError, type Duration, enableBackingStoreForParseNodeFactory, enableBackingStoreForSerializationWriterFactory, type ErrorMappings, type Parsable, type ParsableFactory, type ParseNode, type ParseNodeFactory, ParseNodeFactoryRegistry, type PrimitiveTypesForDeserialization, type PrimitiveTypesForDeserializationForCollection, type PrimitiveTypesForDeserializationType, type PrimitiveTypesForDeserializationTypeForCollection, type RequestAdapter, type RequestInformation, type ResponseHandler, type ResponseHandlerOption, ResponseHandlerOptionKey, type SerializationWriterFactory, SerializationWriterFactoryRegistry, type TimeOnly } from "@microsoft/kiota-abstractions";
 import { type Span, SpanStatusCode, trace } from "@opentelemetry/api";
 import { BrowserRequestInformation } from "./browserRequestInformation";
 import { HttpClient } from "./httpClient";
 import { type ObservabilityOptions, ObservabilityOptionsImpl } from "./observabilityOptions";
+import { getBrowserBaseUrl } from "./utils/browserBaseUrl";
 
 /**
  * Request adapter implementation for the fetch API.
@@ -82,8 +83,8 @@ export class FetchRequestAdapter implements RequestAdapter {
 			throw new Error("requestInfo cannot be null");
 		}
 		return this.startTracingSpan(requestInfo, "sendCollectionOfPrimitive", async (span) => {
-			const response = await this.getHttpResponseMessage(requestInfo, span);
-			const responseHandler = this.getResponseHandler(requestInfo);
+			const { response, sentRequest } = await this.getHttpResponseMessage(requestInfo, span);
+			const responseHandler = this.getResponseHandler(sentRequest);
 			if (responseHandler) {
 				span.addEvent(FetchRequestAdapter.eventResponseHandlerInvokedKey);
 				return await responseHandler.handleResponse(response, errorMappings);
@@ -137,8 +138,8 @@ export class FetchRequestAdapter implements RequestAdapter {
 			throw new Error("requestInfo cannot be null");
 		}
 		return this.startTracingSpan(requestInfo, "sendCollection", async (span) => {
-			const response = await this.getHttpResponseMessage(requestInfo, span);
-			const responseHandler = this.getResponseHandler(requestInfo);
+			const { response, sentRequest } = await this.getHttpResponseMessage(requestInfo, span);
+			const responseHandler = this.getResponseHandler(sentRequest);
 			if (responseHandler) {
 				span.addEvent(FetchRequestAdapter.eventResponseHandlerInvokedKey);
 				return await responseHandler.handleResponse(response, errorMappings);
@@ -180,8 +181,8 @@ export class FetchRequestAdapter implements RequestAdapter {
 			throw new Error("requestInfo cannot be null");
 		}
 		return this.startTracingSpan(requestInfo, "send", async (span) => {
-			const response = await this.getHttpResponseMessage(requestInfo, span);
-			const responseHandler = this.getResponseHandler(requestInfo);
+			const { response, sentRequest } = await this.getHttpResponseMessage(requestInfo, span);
+			const responseHandler = this.getResponseHandler(sentRequest);
 			if (responseHandler) {
 				span.addEvent(FetchRequestAdapter.eventResponseHandlerInvokedKey);
 				return await responseHandler.handleResponse(response, errorMappings);
@@ -210,8 +211,8 @@ export class FetchRequestAdapter implements RequestAdapter {
 			throw new Error("requestInfo cannot be null");
 		}
 		return this.startTracingSpan(requestInfo, "sendPrimitive", async (span) => {
-			const response = await this.getHttpResponseMessage(requestInfo, span);
-			const responseHandler = this.getResponseHandler(requestInfo);
+			const { response, sentRequest } = await this.getHttpResponseMessage(requestInfo, span);
+			const responseHandler = this.getResponseHandler(sentRequest);
 			if (responseHandler) {
 				span.addEvent(FetchRequestAdapter.eventResponseHandlerInvokedKey);
 				return await responseHandler.handleResponse(response, errorMappings);
@@ -270,8 +271,8 @@ export class FetchRequestAdapter implements RequestAdapter {
 			throw new Error("requestInfo cannot be null");
 		}
 		return this.startTracingSpan(requestInfo, "sendNoResponseContent", async (span) => {
-			const response = await this.getHttpResponseMessage(requestInfo, span);
-			const responseHandler = this.getResponseHandler(requestInfo);
+			const { response, sentRequest } = await this.getHttpResponseMessage(requestInfo, span);
+			const responseHandler = this.getResponseHandler(sentRequest);
 			if (responseHandler) {
 				span.addEvent(FetchRequestAdapter.eventResponseHandlerInvokedKey);
 				return await responseHandler.handleResponse(response, errorMappings);
@@ -288,8 +289,8 @@ export class FetchRequestAdapter implements RequestAdapter {
 			throw new Error("requestInfo cannot be null");
 		}
 		return this.startTracingSpan(requestInfo, "sendEnum", async (span) => {
-			const response = await this.getHttpResponseMessage(requestInfo, span);
-			const responseHandler = this.getResponseHandler(requestInfo);
+			const { response, sentRequest } = await this.getHttpResponseMessage(requestInfo, span);
+			const responseHandler = this.getResponseHandler(sentRequest);
 			if (responseHandler) {
 				span.addEvent(FetchRequestAdapter.eventResponseHandlerInvokedKey);
 				return await responseHandler.handleResponse(response, errorMappings);
@@ -318,8 +319,8 @@ export class FetchRequestAdapter implements RequestAdapter {
 			throw new Error("requestInfo cannot be null");
 		}
 		return this.startTracingSpan(requestInfo, "sendCollectionOfEnum", async (span) => {
-			const response = await this.getHttpResponseMessage(requestInfo, span);
-			const responseHandler = this.getResponseHandler(requestInfo);
+			const { response, sentRequest } = await this.getHttpResponseMessage(requestInfo, span);
+			const responseHandler = this.getResponseHandler(sentRequest);
 			if (responseHandler) {
 				span.addEvent(FetchRequestAdapter.eventResponseHandlerInvokedKey);
 				return await responseHandler.handleResponse(response, errorMappings);
@@ -434,7 +435,7 @@ export class FetchRequestAdapter implements RequestAdapter {
 			}
 		});
 	};
-	private readonly getHttpResponseMessage = (requestInfo: RequestInformation, spanForAttributes: Span, claims?: string): Promise<Response> => {
+	private readonly getHttpResponseMessage = (requestInfo: RequestInformation, spanForAttributes: Span, claims?: string): Promise<{ response: Response; sentRequest: RequestInformation }> => {
 		return trace.getTracer(this.observabilityOptions.getTracerInstrumentationName()).startActiveSpan("getHttpResponseMessage", async (span) => {
 			try {
 				if (!requestInfo) {
@@ -466,7 +467,7 @@ export class FetchRequestAdapter implements RequestAdapter {
 					spanForAttributes.setAttribute("http.response.status_code", response.status);
 					// getting the network.protocol.version (protocol version) is impossible with fetch API
 				}
-				return response;
+				return { response, sentRequest: sendRequestInfo };
 			} finally {
 				span.end();
 			}
@@ -481,7 +482,8 @@ export class FetchRequestAdapter implements RequestAdapter {
 					span.addEvent(FetchRequestAdapter.authenticateChallengedEventKey);
 					spanForAttributes.setAttribute("http.request.resend_count", 1);
 					await this.purgeResponseBody(response);
-					return await this.getHttpResponseMessage(requestInfo, spanForAttributes, responseClaims);
+					const { response: retryResponse } = await this.getHttpResponseMessage(requestInfo, spanForAttributes, responseClaims);
+					return retryResponse;
 				}
 				return response;
 			} finally {
@@ -510,8 +512,8 @@ export class FetchRequestAdapter implements RequestAdapter {
 		requestInfo.pathParameters.baseurl = this.baseUrl;
 	};
 	private readonly pinBrowserRequestUrl = (requestInfo: RequestInformation): RequestInformation => {
-		if (inNodeEnv() || typeof document === "undefined") return requestInfo;
-		const baseUrl = document.baseURI;
+		const baseUrl = getBrowserBaseUrl();
+		if (baseUrl === undefined) return requestInfo;
 		const url = requestInfo.URL;
 		const resolvedUrl = new URL(url, baseUrl);
 		return resolvedUrl.href === url ? requestInfo : new BrowserRequestInformation(requestInfo, baseUrl, resolvedUrl);

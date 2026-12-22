@@ -20,15 +20,7 @@ export class BrowserRequestInformation extends RequestInformation {
 		private readonly initialUrl: URL,
 	) {
 		super();
-		const { headers, pathParameters, queryParameters } = this;
-		const requestOptions = requestInfo.getRequestOptions();
-		// Copy the URL state as well as the template, without copying methods bound to the original instance.
-		const fields = Object.fromEntries(Object.entries(requestInfo).filter(([, value]: [string, unknown]) => typeof value !== "function" && value !== requestOptions));
-		Object.assign(this, fields, { headers, pathParameters, queryParameters });
-		Object.assign(pathParameters, requestInfo.pathParameters);
-		Object.assign(queryParameters, requestInfo.queryParameters);
-		Object.assign(this.getRequestOptions(), requestOptions);
-		requestInfo.headers.forEach((values, name) => headers.add(name, ...values));
+		this.copyRequestStateFrom(requestInfo);
 	}
 
 	/** @inheritdoc */

@@ -12,7 +12,7 @@ import { Duration } from "./duration";
 import { Headers } from "./headers";
 import { type HttpMethod } from "./httpMethod";
 import { MultipartBody } from "./multipartBody";
-import { createRecordWithCaseInsensitiveKeys } from "./recordWithCaseInsensitiveKeys";
+import { copyParameterRecord, createRecordWithCaseInsensitiveKeys } from "./recordWithCaseInsensitiveKeys";
 import type { PrimitiveTypesForDeserializationType, RequestAdapter } from "./requestAdapter";
 import type { RequestConfiguration } from "./requestConfiguration";
 import type { RequestOption } from "./requestOption";
@@ -93,6 +93,23 @@ export class RequestInformation implements RequestInformationSetContent {
 	/** The Request Headers. */
 	public headers: Headers = new Headers();
 	private _requestOptions: Record<string, RequestOption> = createRecordWithCaseInsensitiveKeys<RequestOption>();
+	/**
+	 * Copies request state into a send-local request without sharing mutable parameter maps.
+	 * @param source The request to copy.
+	 */
+	protected copyRequestStateFrom(source: RequestInformation): void {
+		this.uri = source.uri;
+		this.urlTemplate = source.urlTemplate;
+		this.httpMethod = source.httpMethod;
+		this.content = source.content;
+		this.pathParameters = copyParameterRecord(source.pathParameters);
+		this.queryParameters = copyParameterRecord(source.queryParameters);
+		const headers: [string, Set<string>][] = [];
+		source.headers.forEach((values, name) => headers.push([name, new Set(values)]));
+		this.headers = new Headers(headers);
+		this._requestOptions = Object.assign(createRecordWithCaseInsensitiveKeys<RequestOption>(), source.getRequestOptions());
+	}
+
 	/**
 	 * Gets the request options for the request.
 	 * @returns the request options.

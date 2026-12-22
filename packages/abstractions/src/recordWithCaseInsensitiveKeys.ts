@@ -88,6 +88,8 @@ const dictionaryWithCanonicalKeys = <V>(canon: (prop: string | symbol) => string
 	);
 };
 
+const caseInsensitiveRecords = new WeakSet<object>();
+
 /**
  * A wrapper for type Record that creates a Record with case insensitive keys
  * @returns A new object that can be used as a dictionary with case-insensitive keys.
@@ -99,5 +101,16 @@ export const createRecordWithCaseInsensitiveKeys = <T>(): Record<string, T> => {
 	 * @returns The canonical form of the property name.
 	 */
 	const record: Record<string, T> = dictionaryWithCanonicalKeys<T>((p) => (typeof p === "string" ? p.toLowerCase() : p.toString().toLowerCase()));
+	caseInsensitiveRecords.add(record);
 	return record;
+};
+
+/**
+ * Copies request parameters without changing whether keys are case-sensitive.
+ * @param source The parameter record.
+ * @returns A new record with independent parameter arrays.
+ */
+export const copyParameterRecord = <T>(source: Record<string, T>): Record<string, T> => {
+	const entries = Object.fromEntries(Object.entries(source).map(([key, value]) => [key, Array.isArray(value) ? (value.slice() as T) : value]));
+	return caseInsensitiveRecords.has(source) ? Object.defineProperties(createRecordWithCaseInsensitiveKeys<T>(), Object.getOwnPropertyDescriptors(entries)) : entries;
 };

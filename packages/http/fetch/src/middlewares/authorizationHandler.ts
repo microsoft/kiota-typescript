@@ -10,6 +10,7 @@ import { Span, trace } from "@opentelemetry/api";
 
 import { getObservabilityOptionsFromRequest } from "../observabilityOptions";
 import type { Middleware } from "./middleware";
+import { getBrowserBaseUrl } from "../utils/browserBaseUrl";
 import type { FetchRequestInit } from "../utils/fetchDefinitions";
 import { getRequestHeader, setRequestHeader } from "../utils/headersUtil";
 import { BaseBearerTokenAuthenticationProvider } from "@microsoft/kiota-abstractions";
@@ -47,14 +48,16 @@ export class AuthorizationHandler implements Middleware {
 	}
 
 	private async executeInternal(url: string, fetchRequestInit: FetchRequestInit, requestOptions?: Record<string, RequestOption>, span?: Span): Promise<Response> {
+		const baseUrl = getBrowserBaseUrl();
+		const requestUrl = baseUrl === undefined ? url : new URL(url, baseUrl).href;
 		if (this.authorizationIsPresent(fetchRequestInit)) {
 			span?.setAttribute("com.microsoft.kiota.handler.authorization.token_present", true);
-			return await this.next!.execute(url, fetchRequestInit as RequestInit, requestOptions);
+			return await this.next!.execute(requestUrl, fetchRequestInit as RequestInit, requestOptions);
 		}
 
-		const token = await this.authenticateRequest(url);
+		const token = await this.authenticateRequest(requestUrl);
 		setRequestHeader(fetchRequestInit, AuthorizationHandler.AUTHORIZATION_HEADER, `Bearer ${token}`);
-		const response = await this.next?.execute(url, fetchRequestInit as RequestInit, requestOptions);
+		const response = await this.next?.execute(requestUrl, fetchRequestInit as RequestInit, requestOptions);
 		if (!response) {
 			throw new Error("Response is undefined");
 		}
@@ -66,10 +69,10 @@ export class AuthorizationHandler implements Middleware {
 			return response;
 		}
 		span?.addEvent("com.microsoft.kiota.handler.authorization.challenge_received");
-		const claimsToken = await this.authenticateRequest(url, claims);
+		const claimsToken = await this.authenticateRequest(requestUrl, claims);
 		setRequestHeader(fetchRequestInit, AuthorizationHandler.AUTHORIZATION_HEADER, `Bearer ${claimsToken}`);
 		span?.setAttribute("http.request.resend_count", 1);
-		const retryResponse = await this.next?.execute(url, fetchRequestInit as RequestInit, requestOptions);
+		const retryResponse = await this.next?.execute(requestUrl, fetchRequestInit as RequestInit, requestOptions);
 		if (!retryResponse) {
 			throw new Error("Response is undefined");
 		}

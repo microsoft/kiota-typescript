@@ -5,7 +5,7 @@
  * -------------------------------------------------------------------------------------------
  */
 /* eslint-disable @typescript-eslint/no-unused-vars*/
-import { AnonymousAuthenticationProvider, type DateOnly, type Duration, HttpMethod, RequestInformation, type RequestOption, type TimeOnly } from "@microsoft/kiota-abstractions";
+import { AnonymousAuthenticationProvider, type DateOnly, type Duration, HttpMethod, RequestInformation, type RequestOption, ResponseHandlerOption, type TimeOnly } from "@microsoft/kiota-abstractions";
 import { assert, describe, it, vi } from "vitest";
 
 import { FetchRequestAdapter } from "../../src/fetchRequestAdapter";
@@ -36,11 +36,16 @@ describe("FetchRequestAdapter.ts", () => {
 		const destination = "https://api.example.test/app/items";
 		const base = vi.spyOn(document, "baseURI", "get").mockReturnValue("https://api.example.test/app/");
 		try {
-			const authenticateRequest = vi.fn(async (request: RequestInformation) => {
+			const handleResponse = vi.fn(async () => undefined);
+			const option = new ResponseHandlerOption();
+			option.responseHandler = { handleResponse };
+			const authenticateRequest = vi.fn(async (request: RequestInformation, context?: Record<string, unknown>) => {
 				assert.equal(new URL(request.URL).pathname, "/app/items");
 				await Promise.resolve();
 				base.mockReturnValue("https://api.example.test/other/");
 				request.queryParameters.auth = "test";
+				assert.equal(request.queryParameters.AUTH, "test");
+				if (context?.claims) request.addRequestOptions([option]);
 			});
 			const mockFetch = vi
 				.fn<HttpClient["executeFetch"]>()
@@ -54,6 +59,8 @@ describe("FetchRequestAdapter.ts", () => {
 			await adapter.sendNoResponseContent(request, undefined);
 
 			assert.equal(authenticateRequest.mock.calls.length, 2);
+			assert.isUndefined(request.queryParameters.auth);
+			assert.equal(handleResponse.mock.calls.length, 1);
 			assert.deepEqual(
 				mockFetch.mock.calls.map(([url]) => url),
 				[`${destination}?auth=test`, `${destination}?auth=test`],
@@ -63,14 +70,14 @@ describe("FetchRequestAdapter.ts", () => {
 		}
 	});
 
-	it.skipIf(typeof document === "undefined")("resolves a reused request with its current query parameters", async () => {
+	it.skipIf(typeof document === "undefined")("preserves case-sensitive path keys and resolves updated parameters on each send", async () => {
 		const base = vi.spyOn(document, "baseURI", "get").mockReturnValue("https://api.example.test/app/");
 		try {
 			const mockFetch = vi.fn<HttpClient["executeFetch"]>().mockImplementation(async () => new Response(null, { status: 204 }));
 			const mockHttpClient = new HttpClient();
 			mockHttpClient.executeFetch = mockFetch;
 			const adapter = new FetchRequestAdapter(new AnonymousAuthenticationProvider(), undefined, undefined, mockHttpClient);
-			const request = new RequestInformation(HttpMethod.GET, "items{?page}");
+			const request = new RequestInformation(HttpMethod.GET, "items/{id}/{ID}{?page}", { id: "first", ID: "second" });
 			request.queryParameters.page = 1;
 			await adapter.sendNoResponseContent(request, undefined);
 
@@ -80,7 +87,7 @@ describe("FetchRequestAdapter.ts", () => {
 
 			assert.deepEqual(
 				mockFetch.mock.calls.map(([url]) => url),
-				["https://api.example.test/app/items?page=1", "https://api.example.test/other/items?page=2"],
+				["https://api.example.test/app/items/first/second?page=1", "https://api.example.test/other/items/first/second?page=2"],
 			);
 		} finally {
 			base.mockRestore();
