@@ -6,7 +6,7 @@
  */
 /* eslint-disable @typescript-eslint/no-unused-vars*/
 import { AnonymousAuthenticationProvider, type DateOnly, type Duration, HttpMethod, RequestInformation, type RequestOption, type TimeOnly } from "@microsoft/kiota-abstractions";
-import { assert, describe, it } from "vitest";
+import { assert, describe, it, vi } from "vitest";
 
 import { FetchRequestAdapter } from "../../src/fetchRequestAdapter";
 import { HttpClient } from "../../src/httpClient";
@@ -32,6 +32,60 @@ const TestEnumObject = {
 type TestEnum = (typeof TestEnumObject)[keyof typeof TestEnumObject];
 
 describe("FetchRequestAdapter.ts", () => {
+	it.skipIf(typeof document === "undefined")("uses the absolute browser URL for authentication, dispatch, and retry", async () => {
+		const destination = "https://api.example.test/app/items";
+		const base = vi.spyOn(document, "baseURI", "get").mockReturnValue("https://api.example.test/app/");
+		try {
+			const authenticateRequest = vi.fn(async (request: RequestInformation) => {
+				assert.equal(request.URL, destination);
+				await Promise.resolve();
+				base.mockReturnValue("https://api.example.test/other/");
+			});
+			const mockFetch = vi
+				.fn<HttpClient["executeFetch"]>()
+				.mockResolvedValueOnce(new Response(null, { status: 401, headers: { "WWW-Authenticate": 'Bearer claims="test"' } }))
+				.mockResolvedValueOnce(new Response(null, { status: 204 }));
+			const mockHttpClient = new HttpClient();
+			mockHttpClient.executeFetch = mockFetch;
+			const adapter = new FetchRequestAdapter({ authenticateRequest }, undefined, undefined, mockHttpClient);
+			const request = new RequestInformation(HttpMethod.GET, "items");
+
+			await adapter.sendNoResponseContent(request, undefined);
+
+			assert.equal(authenticateRequest.mock.calls.length, 2);
+			assert.deepEqual(
+				mockFetch.mock.calls.map(([url]) => url),
+				[destination, destination],
+			);
+		} finally {
+			base.mockRestore();
+		}
+	});
+
+	it.skipIf(typeof document === "undefined")("resolves a reused request with its current query parameters", async () => {
+		const base = vi.spyOn(document, "baseURI", "get").mockReturnValue("https://api.example.test/app/");
+		try {
+			const mockFetch = vi.fn<HttpClient["executeFetch"]>().mockImplementation(async () => new Response(null, { status: 204 }));
+			const mockHttpClient = new HttpClient();
+			mockHttpClient.executeFetch = mockFetch;
+			const adapter = new FetchRequestAdapter(new AnonymousAuthenticationProvider(), undefined, undefined, mockHttpClient);
+			const request = new RequestInformation(HttpMethod.GET, "items{?page}");
+			request.queryParameters.page = 1;
+			await adapter.sendNoResponseContent(request, undefined);
+
+			base.mockReturnValue("https://api.example.test/other/");
+			request.queryParameters.page = 2;
+			await adapter.sendNoResponseContent(request, undefined);
+
+			assert.deepEqual(
+				mockFetch.mock.calls.map(([url]) => url),
+				["https://api.example.test/app/items?page=1", "https://api.example.test/other/items?page=2"],
+			);
+		} finally {
+			base.mockRestore();
+		}
+	});
+
 	describe("getClaimsFromResponse", () => {
 		it("should get claims from response header", async () => {
 			const mockHttpClient = new HttpClient();

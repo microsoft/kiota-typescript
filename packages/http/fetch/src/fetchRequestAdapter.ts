@@ -5,7 +5,7 @@
  * -------------------------------------------------------------------------------------------
  */
 
-import { type ApiError, type AuthenticationProvider, type BackingStoreFactory, InMemoryBackingStoreFactory, type DateOnly, DefaultApiError, type Duration, enableBackingStoreForParseNodeFactory, enableBackingStoreForSerializationWriterFactory, type ErrorMappings, type Parsable, type ParsableFactory, type ParseNode, type ParseNodeFactory, ParseNodeFactoryRegistry, type PrimitiveTypesForDeserialization, type PrimitiveTypesForDeserializationForCollection, type PrimitiveTypesForDeserializationType, type PrimitiveTypesForDeserializationTypeForCollection, type RequestAdapter, type RequestInformation, type ResponseHandler, type ResponseHandlerOption, ResponseHandlerOptionKey, type SerializationWriterFactory, SerializationWriterFactoryRegistry, type TimeOnly } from "@microsoft/kiota-abstractions";
+import { type ApiError, type AuthenticationProvider, type BackingStoreFactory, InMemoryBackingStoreFactory, type DateOnly, DefaultApiError, type Duration, enableBackingStoreForParseNodeFactory, enableBackingStoreForSerializationWriterFactory, type ErrorMappings, inNodeEnv, type Parsable, type ParsableFactory, type ParseNode, type ParseNodeFactory, ParseNodeFactoryRegistry, type PrimitiveTypesForDeserialization, type PrimitiveTypesForDeserializationForCollection, type PrimitiveTypesForDeserializationType, type PrimitiveTypesForDeserializationTypeForCollection, type RequestAdapter, RequestInformation, type ResponseHandler, type ResponseHandlerOption, ResponseHandlerOptionKey, type SerializationWriterFactory, SerializationWriterFactoryRegistry, type TimeOnly } from "@microsoft/kiota-abstractions";
 import { type Span, SpanStatusCode, trace } from "@opentelemetry/api";
 import { HttpClient } from "./httpClient";
 import { type ObservabilityOptions, ObservabilityOptionsImpl } from "./observabilityOptions";
@@ -440,18 +440,19 @@ export class FetchRequestAdapter implements RequestAdapter {
 					throw new Error("requestInfo cannot be null");
 				}
 				this.setBaseUrlForRequestInformation(requestInfo);
+				const sendRequestInfo = claims ? requestInfo : this.pinBrowserRequestUrl(requestInfo);
 				const additionalContext = {} as Record<string, unknown>;
 				if (claims) {
 					additionalContext.claims = claims;
 				}
-				await this.authenticationProvider.authenticateRequest(requestInfo, additionalContext);
-				const request = await this.getRequestFromRequestInformation(requestInfo, spanForAttributes);
+				await this.authenticationProvider.authenticateRequest(sendRequestInfo, additionalContext);
+				const request = await this.getRequestFromRequestInformation(sendRequestInfo, spanForAttributes);
 				if (this.observabilityOptions) {
-					requestInfo.addRequestOptions([this.observabilityOptions]);
+					sendRequestInfo.addRequestOptions([this.observabilityOptions]);
 				}
-				let response = await this.httpClient.executeFetch(requestInfo.URL, request, requestInfo.getRequestOptions());
+				let response = await this.httpClient.executeFetch(sendRequestInfo.URL, request, sendRequestInfo.getRequestOptions());
 
-				response = await this.retryCAEResponseIfRequired(requestInfo, response, spanForAttributes, claims);
+				response = await this.retryCAEResponseIfRequired(sendRequestInfo, response, spanForAttributes, claims);
 				if (response) {
 					const responseContentLength = response.headers.get("Content-Length");
 					if (responseContentLength) {
@@ -506,6 +507,21 @@ export class FetchRequestAdapter implements RequestAdapter {
 	};
 	private readonly setBaseUrlForRequestInformation = (requestInfo: RequestInformation): void => {
 		requestInfo.pathParameters.baseurl = this.baseUrl;
+	};
+	private readonly pinBrowserRequestUrl = (requestInfo: RequestInformation): RequestInformation => {
+		if (inNodeEnv() || typeof document === "undefined") return requestInfo;
+		const url = requestInfo.URL;
+		const resolvedUrl = new URL(url, document.baseURI).href;
+		if (resolvedUrl === url) return requestInfo;
+
+		const pinnedRequest = new RequestInformation(requestInfo.httpMethod, requestInfo.urlTemplate);
+		pinnedRequest.URL = resolvedUrl;
+		Object.assign(pinnedRequest.pathParameters, requestInfo.pathParameters);
+		Object.assign(pinnedRequest.queryParameters, requestInfo.queryParameters);
+		Object.assign(pinnedRequest.getRequestOptions(), requestInfo.getRequestOptions());
+		requestInfo.headers.forEach((values, name) => pinnedRequest.headers.add(name, ...values));
+		pinnedRequest.content = requestInfo.content;
+		return pinnedRequest;
 	};
 	private readonly getRequestFromRequestInformation = (requestInfo: RequestInformation, spanForAttributes: Span): Promise<RequestInit> => {
 		// eslint-disable-next-line @typescript-eslint/require-await
