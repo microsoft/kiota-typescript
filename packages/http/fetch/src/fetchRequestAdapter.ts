@@ -5,8 +5,9 @@
  * -------------------------------------------------------------------------------------------
  */
 
-import { type ApiError, type AuthenticationProvider, type BackingStoreFactory, InMemoryBackingStoreFactory, type DateOnly, DefaultApiError, type Duration, enableBackingStoreForParseNodeFactory, enableBackingStoreForSerializationWriterFactory, type ErrorMappings, inNodeEnv, type Parsable, type ParsableFactory, type ParseNode, type ParseNodeFactory, ParseNodeFactoryRegistry, type PrimitiveTypesForDeserialization, type PrimitiveTypesForDeserializationForCollection, type PrimitiveTypesForDeserializationType, type PrimitiveTypesForDeserializationTypeForCollection, type RequestAdapter, RequestInformation, type ResponseHandler, type ResponseHandlerOption, ResponseHandlerOptionKey, type SerializationWriterFactory, SerializationWriterFactoryRegistry, type TimeOnly } from "@microsoft/kiota-abstractions";
+import { type ApiError, type AuthenticationProvider, type BackingStoreFactory, InMemoryBackingStoreFactory, type DateOnly, DefaultApiError, type Duration, enableBackingStoreForParseNodeFactory, enableBackingStoreForSerializationWriterFactory, type ErrorMappings, inNodeEnv, type Parsable, type ParsableFactory, type ParseNode, type ParseNodeFactory, ParseNodeFactoryRegistry, type PrimitiveTypesForDeserialization, type PrimitiveTypesForDeserializationForCollection, type PrimitiveTypesForDeserializationType, type PrimitiveTypesForDeserializationTypeForCollection, type RequestAdapter, type RequestInformation, type ResponseHandler, type ResponseHandlerOption, ResponseHandlerOptionKey, type SerializationWriterFactory, SerializationWriterFactoryRegistry, type TimeOnly } from "@microsoft/kiota-abstractions";
 import { type Span, SpanStatusCode, trace } from "@opentelemetry/api";
+import { BrowserRequestInformation } from "./browserRequestInformation";
 import { HttpClient } from "./httpClient";
 import { type ObservabilityOptions, ObservabilityOptionsImpl } from "./observabilityOptions";
 
@@ -510,18 +511,10 @@ export class FetchRequestAdapter implements RequestAdapter {
 	};
 	private readonly pinBrowserRequestUrl = (requestInfo: RequestInformation): RequestInformation => {
 		if (inNodeEnv() || typeof document === "undefined") return requestInfo;
+		const baseUrl = document.baseURI;
 		const url = requestInfo.URL;
-		const resolvedUrl = new URL(url, document.baseURI).href;
-		if (resolvedUrl === url) return requestInfo;
-
-		const pinnedRequest = new RequestInformation(requestInfo.httpMethod, requestInfo.urlTemplate);
-		pinnedRequest.URL = resolvedUrl;
-		Object.assign(pinnedRequest.pathParameters, requestInfo.pathParameters);
-		Object.assign(pinnedRequest.queryParameters, requestInfo.queryParameters);
-		Object.assign(pinnedRequest.getRequestOptions(), requestInfo.getRequestOptions());
-		requestInfo.headers.forEach((values, name) => pinnedRequest.headers.add(name, ...values));
-		pinnedRequest.content = requestInfo.content;
-		return pinnedRequest;
+		const resolvedUrl = new URL(url, baseUrl);
+		return resolvedUrl.href === url ? requestInfo : new BrowserRequestInformation(requestInfo, baseUrl, resolvedUrl);
 	};
 	private readonly getRequestFromRequestInformation = (requestInfo: RequestInformation, spanForAttributes: Span): Promise<RequestInit> => {
 		// eslint-disable-next-line @typescript-eslint/require-await

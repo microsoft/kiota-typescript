@@ -37,9 +37,10 @@ describe("FetchRequestAdapter.ts", () => {
 		const base = vi.spyOn(document, "baseURI", "get").mockReturnValue("https://api.example.test/app/");
 		try {
 			const authenticateRequest = vi.fn(async (request: RequestInformation) => {
-				assert.equal(request.URL, destination);
+				assert.equal(new URL(request.URL).pathname, "/app/items");
 				await Promise.resolve();
 				base.mockReturnValue("https://api.example.test/other/");
+				request.queryParameters.auth = "test";
 			});
 			const mockFetch = vi
 				.fn<HttpClient["executeFetch"]>()
@@ -48,14 +49,14 @@ describe("FetchRequestAdapter.ts", () => {
 			const mockHttpClient = new HttpClient();
 			mockHttpClient.executeFetch = mockFetch;
 			const adapter = new FetchRequestAdapter({ authenticateRequest }, undefined, undefined, mockHttpClient);
-			const request = new RequestInformation(HttpMethod.GET, "items");
+			const request = new RequestInformation(HttpMethod.GET, "items{?auth}");
 
 			await adapter.sendNoResponseContent(request, undefined);
 
 			assert.equal(authenticateRequest.mock.calls.length, 2);
 			assert.deepEqual(
 				mockFetch.mock.calls.map(([url]) => url),
-				[destination, destination],
+				[`${destination}?auth=test`, `${destination}?auth=test`],
 			);
 		} finally {
 			base.mockRestore();
