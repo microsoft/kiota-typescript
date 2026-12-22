@@ -12,6 +12,7 @@ import { getObservabilityOptionsFromRequest } from "../observabilityOptions";
 import type { Middleware } from "./middleware";
 import type { FetchRequestInit } from "../utils/fetchDefinitions";
 import { getRequestHeader, setRequestHeader } from "../utils/headersUtil";
+import { getHttpOrigin, getRequestOrigin } from "../utils/requestOrigin";
 import { BaseBearerTokenAuthenticationProvider } from "@microsoft/kiota-abstractions";
 
 export class AuthorizationHandler implements Middleware {
@@ -54,11 +55,12 @@ export class AuthorizationHandler implements Middleware {
 
 		const token = await this.authenticateRequest(url);
 		setRequestHeader(fetchRequestInit, AuthorizationHandler.AUTHORIZATION_HEADER, `Bearer ${token}`);
+		const requestOrigin = getRequestOrigin(url);
 		const response = await this.next?.execute(url, fetchRequestInit as RequestInit, requestOptions);
 		if (!response) {
 			throw new Error("Response is undefined");
 		}
-		if (response.status !== 401) {
+		if (response.status !== 401 || !requestOrigin || requestOrigin !== getHttpOrigin(response.url)) {
 			return response;
 		}
 		const claims = this.getClaimsFromResponse(response);

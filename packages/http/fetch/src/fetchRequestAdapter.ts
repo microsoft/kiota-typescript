@@ -9,6 +9,7 @@ import { type ApiError, type AuthenticationProvider, type BackingStoreFactory, I
 import { type Span, SpanStatusCode, trace } from "@opentelemetry/api";
 import { HttpClient } from "./httpClient";
 import { type ObservabilityOptions, ObservabilityOptionsImpl } from "./observabilityOptions";
+import { getHttpOrigin, getRequestOrigin } from "./utils/requestOrigin";
 
 /**
  * Request adapter implementation for the fetch API.
@@ -449,9 +450,11 @@ export class FetchRequestAdapter implements RequestAdapter {
 				if (this.observabilityOptions) {
 					requestInfo.addRequestOptions([this.observabilityOptions]);
 				}
-				let response = await this.httpClient.executeFetch(requestInfo.URL, request, requestInfo.getRequestOptions());
+				const requestUrl = requestInfo.URL;
+				const requestOrigin = getRequestOrigin(requestUrl);
+				let response = await this.httpClient.executeFetch(requestUrl, request, requestInfo.getRequestOptions());
 
-				response = await this.retryCAEResponseIfRequired(requestInfo, response, spanForAttributes, claims);
+				response = await this.retryCAEResponseIfRequired(requestInfo, response, requestOrigin, spanForAttributes, claims);
 				if (response) {
 					const responseContentLength = response.headers.get("Content-Length");
 					if (responseContentLength) {
@@ -471,9 +474,12 @@ export class FetchRequestAdapter implements RequestAdapter {
 		});
 	};
 	public static readonly authenticateChallengedEventKey = "com.microsoft.kiota.authenticate_challenge_received";
-	private readonly retryCAEResponseIfRequired = async (requestInfo: RequestInformation, response: Response, spanForAttributes: Span, claims?: string) => {
+	private readonly retryCAEResponseIfRequired = async (requestInfo: RequestInformation, response: Response, requestOrigin: string | undefined, spanForAttributes: Span, claims?: string) => {
 		return trace.getTracer(this.observabilityOptions.getTracerInstrumentationName()).startActiveSpan("retryCAEResponseIfRequired", async (span) => {
 			try {
+				if (response.status !== 401 || !requestOrigin || requestOrigin !== getHttpOrigin(response.url)) {
+					return response;
+				}
 				const responseClaims = this.getClaimsFromResponse(response, claims);
 				if (responseClaims) {
 					span.addEvent(FetchRequestAdapter.authenticateChallengedEventKey);

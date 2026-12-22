@@ -6,7 +6,7 @@
  */
 /* eslint-disable @typescript-eslint/no-unused-vars*/
 import { AnonymousAuthenticationProvider, type DateOnly, type Duration, HttpMethod, RequestInformation, type RequestOption, type TimeOnly } from "@microsoft/kiota-abstractions";
-import { assert, describe, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import { FetchRequestAdapter } from "../../src/fetchRequestAdapter";
 import { HttpClient } from "../../src/httpClient";
@@ -44,6 +44,7 @@ describe("FetchRequestAdapter.ts", () => {
 					response = new Response("", {
 						status: 401,
 					} as ResponseInit);
+					Object.defineProperty(response, "url", { value: "https://www.example.com/challenge" });
 					response.headers.set("WWW-authenticate", 'Bearer realm="", authorization_uri="https://login.microsoftonline.com/common/oauth2/authorize", client_id="00000003-0000-0000-c000-000000000000", error="insufficient_claims", claims="eyJhY2Nlc3NfdG9rZW4iOnsibmJmIjp7ImVzc2VudGlhbCI6dHJ1ZSwgInZhbHVlIjoiMTY1MjgxMzUwOCJ9fX0="');
 				}
 				executeFetchCount++;
@@ -55,6 +56,21 @@ describe("FetchRequestAdapter.ts", () => {
 			requestInformation.httpMethod = HttpMethod.GET;
 			await requestAdapter.sendNoResponseContent(requestInformation, undefined);
 			assert.equal(executeFetchCount, 2);
+		});
+
+		it("does not retry a claims challenge without response URL metadata", async () => {
+			const mockHttpClient = new HttpClient();
+			let executeFetchCount = 0;
+			mockHttpClient.executeFetch = async () => {
+				executeFetchCount++;
+				return new Response(null, { status: 401, headers: { "WWW-Authenticate": 'Bearer claims="test"' } });
+			};
+			const requestAdapter = new FetchRequestAdapter(new AnonymousAuthenticationProvider(), undefined, undefined, mockHttpClient);
+			const requestInformation = new RequestInformation();
+			requestInformation.URL = "https://www.example.com";
+			requestInformation.httpMethod = HttpMethod.GET;
+			await expect(requestAdapter.sendNoResponseContent(requestInformation, undefined)).rejects.toMatchObject({ responseStatusCode: 401 });
+			assert.equal(executeFetchCount, 1);
 		});
 	});
 	describe("request headers", () => {

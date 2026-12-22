@@ -63,7 +63,10 @@ describe("AuthorizationHandler", () => {
 		nextMiddleware.execute = async (_url, init) => {
 			const headers = new Headers(init.headers);
 			sent.push({ authorization: headers.get("Authorization"), encoding: headers.get("Content-Encoding") });
-			return sent.length === 1 ? new Response(null, { status: 401, headers: { "WWW-Authenticate": `Bearer claims="${claims}"` } }) : new Response(null, { status: 200 });
+			if (sent.length !== 1) return new Response(null, { status: 200 });
+			const response = new Response(null, { status: 401, headers: { "WWW-Authenticate": `Bearer claims="${claims}"` } });
+			Object.defineProperty(response, "url", { value: "https://example.com/challenge" });
+			return response;
 		};
 
 		const response = await authorizationHandler.execute("https://example.com", { method: "POST", body: "payload" });
@@ -72,6 +75,15 @@ describe("AuthorizationHandler", () => {
 			{ authorization: "Bearer initial-token", encoding: "gzip" },
 			{ authorization: "Bearer claims-token", encoding: "gzip" },
 		]);
+	});
+
+	it("does not acquire another token for a challenge without response URL metadata", async () => {
+		const getAuthorizationToken = vi.spyOn(tokenProvider, "getAuthorizationToken");
+		const response = new Response(null, { status: 401, headers: { "WWW-Authenticate": 'Bearer claims="test"' } });
+		nextMiddleware.setResponses([response]);
+
+		expect(await authorizationHandler.execute("https://example.com", { headers: {} })).toBe(response);
+		expect(getAuthorizationToken).toHaveBeenCalledTimes(1);
 	});
 
 	describe("observability", () => {
