@@ -5,6 +5,8 @@
  * -------------------------------------------------------------------------------------------
  */
 
+import { resolveRequestUrl } from "./resolveRequestUrl";
+
 /**
  * Maintains a list of valid hosts and allows authentication providers to
  * check whether a host is valid before authenticating a request
@@ -42,6 +44,12 @@ export class AllowedHostsValidator {
 	public isUrlHostValid(url: string): boolean {
 		if (!url) return false;
 		if (this.allowedHosts.size === 0) return true;
+		const resolved = resolveRequestUrl(url);
+		if (!resolved || resolved.username || resolved.password || !this.isHostValid(resolved.hostname)) {
+			return false;
+		}
+
+		// Keep the legacy check so previously ineligible URLs stay ineligible.
 		const defaultProtocol = typeof window !== "undefined" ? window.location.protocol : "https:";
 		const candidate = url.includes("://") ? url : !url.startsWith("http") ? `${defaultProtocol}//${url.replace(/^\/\//, "")}` : undefined;
 		if (candidate) {

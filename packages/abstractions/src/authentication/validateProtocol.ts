@@ -5,6 +5,8 @@
  * -------------------------------------------------------------------------------------------
  */
 import { inNodeEnv } from "../utils";
+import { resolveRequestUrl } from "./resolveRequestUrl";
+
 const localhostStrings: Set<string> = new Set<string>(["localhost", "[::1]", "::1", "127.0.0.1"]);
 
 /**
@@ -12,7 +14,11 @@ const localhostStrings: Set<string> = new Set<string>(["localhost", "[::1]", "::
  * @param url - The url to validate.
  */
 export const validateProtocol = (url: string): void => {
-	if (!isLocalhostUrl(url) && !url.toLocaleLowerCase().startsWith("https://") && !windowUrlStartsWithHttps()) {
+	const parsed = resolveRequestUrl(url);
+	const isResolvedProtocolAllowed = !!parsed && (parsed.protocol === "https:" || (parsed.protocol === "http:" && localhostStrings.has(parsed.hostname)));
+
+	// Keep the legacy check so previously ineligible URLs stay ineligible.
+	if (!isResolvedProtocolAllowed || (!isLocalhostUrl(url) && !url.toLocaleLowerCase().startsWith("https://") && !windowUrlStartsWithHttps())) {
 		throw new Error("Authentication scheme can only be used with https requests");
 	}
 };
