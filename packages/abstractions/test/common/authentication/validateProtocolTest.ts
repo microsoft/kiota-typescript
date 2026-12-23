@@ -16,6 +16,9 @@ vi.mock("../../../src/utils/inNodeEnv", () => ({
 describe("validateProtocol", () => {
 	beforeEach(() => {
 		vi.mocked(inNodeEnv).mockReturnValue(false);
+		if (typeof window === "undefined") {
+			vi.stubGlobal("window", { location: { protocol: "http:" } });
+		}
 		if (typeof document === "undefined") {
 			vi.stubGlobal("document", {
 				get baseURI() {

@@ -44,26 +44,32 @@ export class AllowedHostsValidator {
 	public isUrlHostValid(url: string): boolean {
 		if (!url) return false;
 		if (this.allowedHosts.size === 0) return true;
-		const parsed = resolveRequestUrl(url);
-		if (!parsed || parsed.username || parsed.password) {
+		const resolved = resolveRequestUrl(url);
+		if (!resolved || resolved.username || resolved.password || !this.isHostValid(resolved.hostname)) {
 			return false;
 		}
-		// The legacy check can only narrow eligibility; it never replaces the resolved-host check.
-		return this.isHostValid(parsed.hostname) && this.wasHostEligible(url);
-	}
 
-	private wasHostEligible(url: string): boolean {
-		const location = typeof window !== "undefined" ? window.location : undefined;
-		const candidate = url.includes("://") ? url : !url.startsWith("http") ? `${location?.protocol ?? "https:"}//${url.replace(/^\/\//, "")}` : undefined;
-		if (!candidate) return !!location?.host && this.isHostValid(location.host);
-		try {
-			const parsed = new URL(candidate);
-			return !parsed.username && !parsed.password && this.isHostValid(parsed.hostname);
-		} catch {
-			return false;
+		// Keep the legacy check so previously ineligible URLs stay ineligible.
+		const defaultProtocol = typeof window !== "undefined" ? window.location.protocol : "https:";
+		const candidate = url.includes("://") ? url : !url.startsWith("http") ? `${defaultProtocol}//${url.replace(/^\/\//, "")}` : undefined;
+		if (candidate) {
+			let parsed: URL;
+			try {
+				parsed = new URL(candidate);
+			} catch {
+				return false;
+			}
+			// reject userinfo outright, it can be used to spoof the host
+			if (parsed.username || parsed.password) {
+				return false;
+			}
+			return this.isHostValid(parsed.hostname);
 		}
+		if (typeof window !== "undefined" && window.location?.host) {
+			return this.isHostValid(window.location.host);
+		}
+		return false;
 	}
-
 	private isHostValid(host: string): boolean {
 		const normalizedHost = host.toLowerCase();
 		if (this.allowedHosts.has(normalizedHost)) {
