@@ -36,7 +36,16 @@ describe("validateProtocol", () => {
 		expect(() => validateProtocol("http://example.com")).to.throw("Authentication scheme can only be used with https requests");
 	});
 
-	it.each(["HTTP://example.com", "ftp://example.com", "javascript:alert(1)", "data:text/plain,value", "https://", "ftp://localhost"])("should reject insecure or invalid URLs even on an HTTPS page: %s", (url) => {
+	it.each(["HTTP://example.com", "ftp://example.com", "javascript:alert(1)", "data:text/plain,value", "https://", "ftp://localhost"])("should reject insecure or invalid URLs: %s", (url) => {
+		expect(() => validateProtocol(url)).to.throw("Authentication scheme can only be used with https requests");
+	});
+
+	it.skipIf(typeof window !== "undefined").each([
+		{ url: "http://example.test/items", baseUrl: "https://app.example.test/view" },
+		{ url: "/items", baseUrl: "http://example.test/base/" },
+	])("should reject $url resolved to HTTP even when the page uses HTTPS", ({ url, baseUrl }) => {
+		vi.stubGlobal("window", { location: { protocol: "https:" } });
+		vi.spyOn(document, "baseURI", "get").mockReturnValue(baseUrl);
 		expect(() => validateProtocol(url)).to.throw("Authentication scheme can only be used with https requests");
 	});
 
