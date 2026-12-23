@@ -290,6 +290,10 @@ export class JsonSerializationWriter implements SerializationWriter {
 			this.writeNumberValue(key, value as number);
 		} else if (Array.isArray(value)) {
 			this.writeCollectionOfPrimitiveValues(key, value);
+		} else if (isUntypedNode(value) && typeof value.getValue === "function") {
+			// writeObjectValue writes untyped nodes itself, so no model serializer is needed.
+			// A plain object that only has a non-callable getValue property stays on the plain-object path.
+			this.writeObjectValue<UntypedNode>(key, value, () => undefined);
 		} else if (valueType === "object") {
 			this.writeNonParsableObjectValue(key, value as object);
 		} else {
