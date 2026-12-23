@@ -25,4 +25,7 @@ export const getHttpOrigin = (url: string, baseUrl?: string): string | undefined
  * @param url - The URL sent to fetch.
  * @returns The origin, if it can be determined.
  */
-export const getRequestOrigin = (url: string): string | undefined => getHttpOrigin(url, typeof document === "undefined" ? undefined : document.baseURI);
+export const getRequestOrigin = (url: string): string | undefined => {
+	const baseUrl = typeof document !== "undefined" ? document.baseURI : typeof location !== "undefined" ? location.href : undefined;
+	return getHttpOrigin(url, baseUrl);
+};

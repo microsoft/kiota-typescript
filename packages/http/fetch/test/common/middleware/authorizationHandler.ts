@@ -89,6 +89,22 @@ describe("AuthorizationHandler", () => {
 		expect(execute).toHaveBeenCalledTimes(1);
 	});
 
+	it.skipIf(typeof document !== "undefined")("retries a same-origin claims challenge for a relative worker URL", async () => {
+		vi.stubGlobal("location", new URL("https://example.com/workers/client.js"));
+		try {
+			const getAuthorizationToken = vi.spyOn(tokenProvider, "getAuthorizationToken");
+			const challenge = new Response(null, { status: 401, headers: { "WWW-Authenticate": 'Bearer claims="test"' } });
+			Object.defineProperty(challenge, "url", { value: "https://example.com/api/messages" });
+			const success = new Response(null, { status: 200 });
+			nextMiddleware.setResponses([challenge, success]);
+
+			expect(await authorizationHandler.execute("/api/messages", { headers: {} })).toBe(success);
+			expect(getAuthorizationToken).toHaveBeenLastCalledWith("/api/messages", { claims: "test" });
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
 	describe("observability", () => {
 		it("encloses downstream execution and records exception on failure", async () => {
 			let spanEnded = false;
