@@ -77,13 +77,16 @@ describe("AuthorizationHandler", () => {
 		]);
 	});
 
-	it("does not acquire another token for a challenge without response URL metadata", async () => {
+	it.each(["", "https://other.example.test/challenge", "http://example.com/challenge", "https://example.com:8443/challenge"])("does not retry a claims challenge from response URL %j", async (responseUrl) => {
 		const getAuthorizationToken = vi.spyOn(tokenProvider, "getAuthorizationToken");
 		const response = new Response(null, { status: 401, headers: { "WWW-Authenticate": 'Bearer claims="test"' } });
+		Object.defineProperty(response, "url", { value: responseUrl });
 		nextMiddleware.setResponses([response]);
+		const execute = vi.spyOn(nextMiddleware, "execute");
 
 		expect(await authorizationHandler.execute("https://example.com", { headers: {} })).toBe(response);
 		expect(getAuthorizationToken).toHaveBeenCalledTimes(1);
+		expect(execute).toHaveBeenCalledTimes(1);
 	});
 
 	describe("observability", () => {

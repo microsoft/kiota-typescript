@@ -6,7 +6,7 @@
  */
 /* eslint-disable @typescript-eslint/no-unused-vars*/
 import { AnonymousAuthenticationProvider, type DateOnly, type Duration, HttpMethod, RequestInformation, type RequestOption, type TimeOnly } from "@microsoft/kiota-abstractions";
-import { assert, describe, expect, it } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 
 import { FetchRequestAdapter } from "../../src/fetchRequestAdapter";
 import { HttpClient } from "../../src/httpClient";
@@ -58,19 +58,20 @@ describe("FetchRequestAdapter.ts", () => {
 			assert.equal(executeFetchCount, 2);
 		});
 
-		it("does not retry a claims challenge without response URL metadata", async () => {
+		it.each(["", "https://other.example.test/challenge", "http://www.example.com/challenge", "https://www.example.com:8443/challenge"])("does not retry a claims challenge from response URL %j", async (responseUrl) => {
 			const mockHttpClient = new HttpClient();
-			let executeFetchCount = 0;
-			mockHttpClient.executeFetch = async () => {
-				executeFetchCount++;
-				return new Response(null, { status: 401, headers: { "WWW-Authenticate": 'Bearer claims="test"' } });
-			};
-			const requestAdapter = new FetchRequestAdapter(new AnonymousAuthenticationProvider(), undefined, undefined, mockHttpClient);
+			const response = new Response(null, { status: 401, headers: { "WWW-Authenticate": 'Bearer claims="test"' } });
+			Object.defineProperty(response, "url", { value: responseUrl });
+			const executeFetch = vi.spyOn(mockHttpClient, "executeFetch").mockResolvedValue(response);
+			const authProvider = new AnonymousAuthenticationProvider();
+			const authenticateRequest = vi.spyOn(authProvider, "authenticateRequest");
+			const requestAdapter = new FetchRequestAdapter(authProvider, undefined, undefined, mockHttpClient);
 			const requestInformation = new RequestInformation();
 			requestInformation.URL = "https://www.example.com";
 			requestInformation.httpMethod = HttpMethod.GET;
 			await expect(requestAdapter.sendNoResponseContent(requestInformation, undefined)).rejects.toMatchObject({ responseStatusCode: 401 });
-			assert.equal(executeFetchCount, 1);
+			expect(executeFetch).toHaveBeenCalledTimes(1);
+			expect(authenticateRequest).toHaveBeenCalledTimes(1);
 		});
 	});
 	describe("request headers", () => {
