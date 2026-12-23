@@ -43,6 +43,15 @@ describe("ApiKeyAuthenticationProvider", () => {
 		assert.isNull(request.headers.tryGetValue("param"));
 	});
 
+	it.each([ApiKeyLocation.Header, ApiKeyLocation.QueryParameter])("Does not begin adding credentials to a relative URL just because its browser base is allowed (%s)", async (location) => {
+		const provider = new ApiKeyAuthenticationProvider("key", "param", location, new Set(["app.example.test"]));
+		const request = new RequestInformation();
+		request.URL = "/v1.0/me";
+		await provider.authenticateRequest(request);
+		assert.equal(request.URL, "/v1.0/me");
+		assert.isNull(request.headers.tryGetValue("param"));
+	});
+
 	it.each([ApiKeyLocation.Header, ApiKeyLocation.QueryParameter])("Rejects HTTP before attaching credentials on an HTTPS page (%s)", (location) => {
 		const provider = new ApiKeyAuthenticationProvider("key", "param", location, new Set(["example.com"]));
 		const request = new RequestInformation();

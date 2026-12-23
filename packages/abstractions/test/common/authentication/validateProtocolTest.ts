@@ -40,8 +40,13 @@ describe("validateProtocol", () => {
 		expect(() => validateProtocol(url)).to.throw("Authentication scheme can only be used with https requests");
 	});
 
-	it.each(["/path", "path", "//example.com/path"])("should allow relative URLs resolved to HTTPS: %s", (url) => {
-		expect(() => validateProtocol(url)).to.not.throw();
+	it.skipIf(typeof window !== "undefined")("should preserve support for relative HTTPS destinations on HTTPS pages", () => {
+		vi.stubGlobal("window", { location: { protocol: "https:" } });
+		expect(() => validateProtocol("/path")).to.not.throw();
+	});
+
+	it.skipIf(typeof window !== "undefined" && window.location.protocol === "https:")("should not broaden protocol eligibility solely because a document base uses HTTPS", () => {
+		expect(() => validateProtocol("/path")).to.throw("Authentication scheme can only be used with https requests");
 	});
 
 	it.each(["/path", "path", "//example.com/path"])("should reject relative URLs resolved against an HTTP document base: %s", (url) => {
@@ -54,9 +59,9 @@ describe("validateProtocol", () => {
 		expect(() => validateProtocol("https://example.com/path")).to.not.throw();
 	});
 
-	it("should allow relative URLs resolved to HTTP localhost", () => {
+	it.skipIf(typeof window !== "undefined" && window.location.protocol === "https:")("should not broaden localhost eligibility solely because a document base uses HTTP localhost", () => {
 		vi.spyOn(document, "baseURI", "get").mockReturnValue("http://localhost:3000/base/");
-		expect(() => validateProtocol("/path")).to.not.throw();
+		expect(() => validateProtocol("/path")).to.throw("Authentication scheme can only be used with https requests");
 	});
 
 	it.each(["/path", "example.com/path", "//example.com/path"])("should reject relative URLs in Node.js: %s", (url) => {

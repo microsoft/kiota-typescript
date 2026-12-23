@@ -48,8 +48,22 @@ export class AllowedHostsValidator {
 		if (!parsed || parsed.username || parsed.password) {
 			return false;
 		}
-		return this.isHostValid(parsed.hostname);
+		// The legacy check can only narrow eligibility; it never replaces the resolved-host check.
+		return this.isHostValid(parsed.hostname) && this.wasHostEligible(url);
 	}
+
+	private wasHostEligible(url: string): boolean {
+		const location = typeof window !== "undefined" ? window.location : undefined;
+		const candidate = url.includes("://") ? url : !url.startsWith("http") ? `${location?.protocol ?? "https:"}//${url.replace(/^\/\//, "")}` : undefined;
+		if (!candidate) return !!location?.host && this.isHostValid(location.host);
+		try {
+			const parsed = new URL(candidate);
+			return !parsed.username && !parsed.password && this.isHostValid(parsed.hostname);
+		} catch {
+			return false;
+		}
+	}
+
 	private isHostValid(host: string): boolean {
 		const normalizedHost = host.toLowerCase();
 		if (this.allowedHosts.has(normalizedHost)) {
