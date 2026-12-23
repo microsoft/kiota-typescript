@@ -127,6 +127,8 @@ describe("RetryHandler.ts", () => {
 			["10", 10],
 			["1000", 180.5],
 			["Thu, 01 Jan 2026 00:02:00 GMT", 120],
+			["Thursday, 01-Jan-26 00:02:00 GMT", 120],
+			["Thu Jan  1 00:02:00 2026", 120],
 		] as const)("Should preserve a valid Retry-After %s", (retryAfter, expectedDelay) => {
 			const random = vi.spyOn(Math, "random").mockReturnValue(0.5);
 			const now = vi.spyOn(Date, "now").mockReturnValue(Date.UTC(2026, 0, 1));
