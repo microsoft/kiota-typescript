@@ -298,6 +298,33 @@ describe("JsonParseNode", () => {
 		}
 	});
 
+	it("keeps a __proto__ key in additionalData as data", async () => {
+		const jsonObject = JSON.parse('{"testCollection": ["2"], "__proto__": {"polluted": true}, "extra": 1}');
+		const result = new JsonParseNode(jsonObject).getObjectValue(createTestParserFromDiscriminatorValue) as TestParser;
+		const additionalData = result.additionalData as Record<string, unknown>;
+		assert.isTrue(Object.prototype.hasOwnProperty.call(additionalData, "__proto__"));
+		assert.deepEqual(Object.keys(additionalData), ["__proto__", "extra"]);
+		assert.deepEqual(Object.getOwnPropertyDescriptor(additionalData, "__proto__")?.value, { polluted: true });
+		assert.strictEqual(Object.getPrototypeOf(additionalData), Object.prototype);
+		assert.isUndefined((additionalData as { polluted?: unknown }).polluted);
+	});
+
+	it("stores keys named like Object.prototype members in additionalData", async () => {
+		const jsonObject = JSON.parse('{"toString": "a", "constructor": "b", "hasOwnProperty": "c"}');
+		const result = new JsonParseNode(jsonObject).getObjectValue(createTestParserFromDiscriminatorValue) as TestParser;
+		assert.deepEqual(result.additionalData, { toString: "a", constructor: "b", hasOwnProperty: "c" });
+	});
+
+	it("keeps a __proto__ key in an untyped object as a property", async () => {
+		const jsonObject = JSON.parse('{"id": "1", "location": {"__proto__": {"polluted": true}, "name": "x"}}');
+		const result = new JsonParseNode(jsonObject).getObjectValue(createUntypedTestEntityFromDiscriminatorValue) as UntypedTestEntity;
+		const properties = (result.location as UntypedObject).getValue();
+		assert.deepEqual(Object.keys(properties), ["__proto__", "name"]);
+		assert.isTrue(isUntypedObject(Object.getOwnPropertyDescriptor(properties, "__proto__")?.value));
+		assert.strictEqual(Object.getPrototypeOf(properties), Object.prototype);
+		assert.equal(properties["name"].getValue(), "x");
+	});
+
 	it("should get string value", async () => {
 		const testNodeValue = "testStringValue";
 		const result = new JsonParseNode(testNodeValue, backingStoreFactory);

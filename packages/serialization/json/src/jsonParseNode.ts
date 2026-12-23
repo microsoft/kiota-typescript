@@ -7,6 +7,17 @@
 
 import { BackingStoreFactory, DateOnly, Duration, TimeOnly, UntypedNode, createBackedModelProxyHandler, createUntypedArray, createUntypedBoolean, createUntypedNodeFromDiscriminatorValue, createUntypedNull, createUntypedNumber, createUntypedObject, createUntypedString, inNodeEnv, isBackingStoreEnabled, isUntypedNode, parseGuidString, getEnumValueFromStringValue, type Parsable, type ParsableFactory, type ParseNode, AdditionalDataHolder, type PrimitiveTypesForDeserializationForCollection } from "@microsoft/kiota-abstractions";
 
+/**
+ * Sets a key as an own, enumerable property, so a JSON key such as "__proto__" is stored as data
+ * instead of changing the object's prototype.
+ * @param target - The object to set the property on.
+ * @param key - The JSON key.
+ * @param value - The value to store.
+ */
+const setOwnValue = (target: Record<string, unknown>, key: string, value: unknown): void => {
+	Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
+};
+
 export class JsonParseNode implements ParseNode {
 	/**
 	 * Creates an instance of JsonParseNode.
@@ -146,7 +157,7 @@ export class JsonParseNode implements ParseNode {
 			} else if (this._jsonNode && valueType === "object") {
 				const properties: Record<string, UntypedNode> = {};
 				Object.entries(this._jsonNode).forEach(([k, v]) => {
-					properties[k] = new JsonParseNode(v, this.backingStoreFactory).getObjectValue(createUntypedNodeFromDiscriminatorValue);
+					setOwnValue(properties, k, new JsonParseNode(v, this.backingStoreFactory).getObjectValue(createUntypedNodeFromDiscriminatorValue));
 				});
 				value = createUntypedObject(properties) as unknown as T;
 			} else if (!this._jsonNode) {
@@ -170,7 +181,7 @@ export class JsonParseNode implements ParseNode {
 		const fields = parsableFactory(this)(model);
 		if (!this._jsonNode) return;
 		Object.entries(this._jsonNode).forEach(([k, v]) => {
-			const deserializer = fields[k];
+			const deserializer = Object.prototype.hasOwnProperty.call(fields, k) ? fields[k] : undefined;
 			if (deserializer) {
 				deserializer(this.createChildNode(v));
 			} else {
@@ -178,7 +189,7 @@ export class JsonParseNode implements ParseNode {
 				// additional properties
 				const modelDataHolder = model as AdditionalDataHolder;
 				modelDataHolder.additionalData ??= {} as Record<string, unknown>;
-				modelDataHolder.additionalData[k] = v;
+				setOwnValue(modelDataHolder.additionalData, k, v);
 			}
 		});
 	};
