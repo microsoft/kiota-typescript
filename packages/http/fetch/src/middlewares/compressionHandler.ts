@@ -10,7 +10,7 @@ import { Span, trace } from "@opentelemetry/api";
 
 import { getObservabilityOptionsFromRequest } from "../observabilityOptions";
 import type { FetchRequestInit } from "../utils/fetchDefinitions";
-import { deleteRequestHeader, setRequestHeader } from "../utils/headersUtil";
+import { cloneRequestHeaders, deleteRequestHeader, getRequestHeader, setRequestHeader } from "../utils/headersUtil";
 import type { Middleware } from "./middleware";
 import { BodyInspectionOptions, BodyInspectionOptionsKey } from "./options/bodyInspectionOptions";
 import { CompressionHandlerOptions, CompressionHandlerOptionsKey } from "./options/compressionHandlerOptions";
@@ -31,6 +31,11 @@ export class CompressionHandler implements Middleware {
 	 * A member holding the name of content encoding header
 	 */
 	private static readonly CONTENT_ENCODING_HEADER = "Content-Encoding";
+
+	/**
+	 * A member holding the name of content type header
+	 */
+	private static readonly CONTENT_TYPE_HEADER = "Content-Type";
 
 	/**
 	 * Creates a new instance of the CompressionHandler class
@@ -69,11 +74,7 @@ export class CompressionHandler implements Middleware {
 	}
 
 	private async executeInternal(options: CompressionHandlerOptions, url: string, requestInit: FetchRequestInit, requestOptions?: Record<string, RequestOption>, span?: Span): Promise<Response> {
-		if (!options.ShouldCompress || requestInit.body === null || requestInit.body === undefined) {
-			return this.next?.execute(url, requestInit as RequestInit, requestOptions) ?? Promise.reject(new Error("Response is undefined"));
-		}
-		const headers = new Headers(requestInit.headers);
-		if (headers.get(CompressionHandler.CONTENT_RANGE_HEADER)?.toLowerCase().includes("bytes") || headers.has(CompressionHandler.CONTENT_ENCODING_HEADER)) {
+		if (!options.ShouldCompress || this.contentRangeBytesIsPresent(requestInit) || this.contentEncodingIsPresent(requestInit) || requestInit.body === null || requestInit.body === undefined) {
 			return this.next?.execute(url, requestInit as RequestInit, requestOptions) ?? Promise.reject(new Error("Response is undefined"));
 		}
 
@@ -87,15 +88,16 @@ export class CompressionHandler implements Middleware {
 		const unCompressedBodySize = this.getRequestBodySize(unCompressedBody);
 
 		const compressedBody = await this.compressRequestBody(unCompressedBody);
-		const originalHeaders = requestInit.headers;
-		requestInit.headers = !originalHeaders || Symbol.iterator in originalHeaders ? Object.fromEntries(headers) : { ...originalHeaders };
-		if (unCompressedBody instanceof URLSearchParams && !headers.has("Content-Type")) {
-			setRequestHeader(requestInit, "Content-Type", "application/x-www-form-urlencoded;charset=UTF-8");
+		requestInit.headers = cloneRequestHeaders(requestInit.headers);
+		let addedUrlEncodedContentType = false;
+		if (unCompressedBody instanceof URLSearchParams && getRequestHeader(requestInit, CompressionHandler.CONTENT_TYPE_HEADER) === undefined) {
+			setRequestHeader(requestInit, CompressionHandler.CONTENT_TYPE_HEADER, "application/x-www-form-urlencoded;charset=UTF-8");
+			addedUrlEncodedContentType = true;
 		}
 
-		const contentLengthHeaders = Object.entries(requestInit.headers).filter(([name]) => name.toLowerCase() === "content-length");
-		for (const [name] of contentLengthHeaders) {
-			deleteRequestHeader(requestInit, name);
+		const contentLength = getRequestHeader(requestInit, "Content-Length");
+		if (contentLength !== undefined) {
+			deleteRequestHeader(requestInit, "Content-Length");
 		}
 		setRequestHeader(requestInit, CompressionHandler.CONTENT_ENCODING_HEADER, "gzip");
 		requestInit.body = compressedBody.compressedBody;
@@ -110,8 +112,11 @@ export class CompressionHandler implements Middleware {
 		// A 415 from a later hop must not replay the original request, which may have already been processed.
 		if (response.status === 415 && followedRedirects.get(requestInit) === redirectCount && requestInit.body === compressedBody.compressedBody && this.isResponseFromRequestUrl(url, response)) {
 			deleteRequestHeader(requestInit, CompressionHandler.CONTENT_ENCODING_HEADER);
-			for (const [name, value] of contentLengthHeaders) {
-				setRequestHeader(requestInit, name, value);
+			if (contentLength !== undefined) {
+				setRequestHeader(requestInit, "Content-Length", contentLength);
+			}
+			if (addedUrlEncodedContentType) {
+				deleteRequestHeader(requestInit, CompressionHandler.CONTENT_TYPE_HEADER);
 			}
 			requestInit.body = unCompressedBody;
 			span?.setAttribute("http.request.body.compressed", false);
@@ -142,12 +147,22 @@ export class CompressionHandler implements Middleware {
 		}
 	}
 
+	private contentRangeBytesIsPresent(requestInit: FetchRequestInit): boolean {
+		const contentRange = getRequestHeader(requestInit, CompressionHandler.CONTENT_RANGE_HEADER);
+		return contentRange?.toLowerCase().includes("bytes") ?? false;
+	}
+
+	private contentEncodingIsPresent(requestInit: FetchRequestInit): boolean {
+		const contentEncoding = getRequestHeader(requestInit, CompressionHandler.CONTENT_ENCODING_HEADER);
+		return contentEncoding !== undefined && contentEncoding.trim().length > 0;
+	}
+
 	private getRequestBodySize(body: unknown): number {
-		if (!body) {
+		if (body === null || body === undefined) {
 			return 0;
 		}
 		if (typeof body === "string") {
-			return body.length;
+			return new TextEncoder().encode(body).byteLength;
 		}
 		if (body instanceof URLSearchParams) {
 			return new TextEncoder().encode(body.toString()).byteLength;
@@ -168,21 +183,23 @@ export class CompressionHandler implements Middleware {
 	}
 
 	private readBodyAsBytes(body: unknown): { stream: ReadableStream<Uint8Array>; size: number } {
-		if (!body) {
-			return { stream: new ReadableStream<Uint8Array>(), size: 0 };
-		}
-
 		const uint8ArrayToStream = (uint8Array: Uint8Array): ReadableStream<Uint8Array> => {
 			return new ReadableStream({
 				start: (controller) => {
-					controller.enqueue(uint8Array);
+					if (uint8Array.byteLength > 0) {
+						controller.enqueue(uint8Array);
+					}
 					controller.close();
 				},
 			});
 		};
 
+		if (body === null || body === undefined) {
+			return { stream: uint8ArrayToStream(new Uint8Array(0)), size: 0 };
+		}
 		if (typeof body === "string") {
-			return { stream: uint8ArrayToStream(new TextEncoder().encode(body)), size: body.length };
+			const bytes = new TextEncoder().encode(body);
+			return { stream: uint8ArrayToStream(bytes), size: bytes.byteLength };
 		}
 		if (body instanceof URLSearchParams) {
 			const bytes = new TextEncoder().encode(body.toString());
