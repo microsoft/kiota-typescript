@@ -376,7 +376,51 @@ describe("JsonParseNode", () => {
 		const serializedContent = writer.getSerializedContent();
 		const decoder = new TextDecoder();
 		const contentAsStr = decoder.decode(serializedContent);
-		assert.equal(contentAsStr, '{"id":"1","title":"title","location":{"address":{"city":"Redmond","postalCode":"98052","state":"Washington","street":"NE 36th St"},"coordinates":{"latitude":47.678581,"longitude":-122.131577},"displayName":"Microsoft Building 25","floorCount":50,"hasReception":true,"contact":null},"keywords":[{"created":"2023-07-26T10:41:26Z","label":"Keyword1","termGuid":"10e9cc83-b5a4-4c8d-8dab-4ada1252dd70","wssId":6442450941},{"created":"2023-07-26T10:51:26Z","label":"Keyword2","termGuid":"2cae6c6a-9bb8-4a78-afff-81b88e735fef","wssId":6442450942}],"extra":{"value":{"createdDateTime":{"value":"2024-01-15T00:00:00+00:00"}}}}');
+		assert.equal(contentAsStr, '{"id":"1","title":"title","location":{"address":{"city":"Redmond","postalCode":"98052","state":"Washington","street":"NE 36th St"},"coordinates":{"latitude":47.678581,"longitude":-122.131577},"displayName":"Microsoft Building 25","floorCount":50,"hasReception":true,"contact":null},"keywords":[{"created":"2023-07-26T10:41:26Z","label":"Keyword1","termGuid":"10e9cc83-b5a4-4c8d-8dab-4ada1252dd70","wssId":6442450941},{"created":"2023-07-26T10:51:26Z","label":"Keyword2","termGuid":"2cae6c6a-9bb8-4a78-afff-81b88e735fef","wssId":6442450942}],"extra":{"createdDateTime":"2024-01-15T00:00:00+00:00"}}');
+	});
+
+	it("serializes untyped nodes in additional data as their values", async () => {
+		const inputObject: UntypedTestEntity = {
+			id: "1",
+			additionalData: {
+				name: createUntypedString("Redmond"),
+				count: createUntypedNumber(3),
+				active: createUntypedBoolean(false),
+				missing: createUntypedNull(),
+				tags: createUntypedArray([createUntypedString("a"), createUntypedNumber(1)]),
+				nested: createUntypedObject({ inner: createUntypedArray([createUntypedObject({ ok: createUntypedBoolean(true) })]) }),
+				list: [createUntypedString("x"), createUntypedNumber(2)],
+			},
+		};
+		const writer = new JsonSerializationWriter();
+		writer.writeObjectValue("", inputObject, serializeUntypedTestEntity);
+		const contentAsStr = new TextDecoder().decode(writer.getSerializedContent());
+		assert.deepEqual(JSON.parse(contentAsStr), {
+			id: "1",
+			name: "Redmond",
+			count: 3,
+			active: false,
+			missing: null,
+			tags: ["a", 1],
+			nested: { inner: [{ ok: true }] },
+			list: ["x", 2],
+		});
+	});
+
+	it("serializes a plain object in additional data whose getValue is not a function", async () => {
+		const inputObject: UntypedTestEntity = {
+			id: "1",
+			additionalData: {
+				payload: { getValue: "metadata", value: "Redmond" },
+			},
+		};
+		const writer = new JsonSerializationWriter();
+		writer.writeObjectValue("", inputObject, serializeUntypedTestEntity);
+		const contentAsStr = new TextDecoder().decode(writer.getSerializedContent());
+		assert.deepEqual(JSON.parse(contentAsStr), {
+			id: "1",
+			payload: { getValue: "metadata", value: "Redmond" },
+		});
 	});
 
 	it("it should serialize a union of object and primitive when the value is a string", async () => {
