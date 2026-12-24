@@ -103,6 +103,20 @@ describe("AuthorizationHandler", () => {
 		expect(getAuthorizationToken).toHaveBeenCalledTimes(1);
 	});
 
+	it("replays without waiting for challenge body cancellation", async () => {
+		const url = "https://example.com/";
+		const challenge = new Response("challenge", { status: 401, headers: { "WWW-Authenticate": 'Bearer claims="test"' } });
+		Object.defineProperty(challenge, "url", { value: url });
+		const retained = challenge.clone();
+		const success = new Response(null, { status: 200 });
+		authorizationHandler.next = new CustomFetchHandler(vi.fn().mockResolvedValueOnce(challenge).mockResolvedValueOnce(success));
+		try {
+			expect(await authorizationHandler.execute(url, {})).toBe(success);
+		} finally {
+			await retained.text();
+		}
+	});
+
 	it.skipIf(typeof document !== "undefined")("retries a same-origin claims challenge for a relative worker URL", async () => {
 		vi.stubGlobal("location", new URL("https://example.com/workers/client.js"));
 		try {

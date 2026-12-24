@@ -9,7 +9,7 @@ import type { RequestOption } from "@microsoft/kiota-abstractions";
 import { trace } from "@opentelemetry/api";
 
 import { getObservabilityOptionsFromRequest } from "../observabilityOptions";
-import { inspectClaimsReplay } from "../utils/claimsReplay";
+import { wrapClaimsReplay } from "../utils/claimsReplay";
 import type { Middleware } from "./middleware";
 import { BodyInspectionOptions, BodyInspectionOptionsKey } from "./options/bodyInspectionOptions";
 
@@ -57,7 +57,7 @@ export class BodyInspectionHandler implements Middleware {
 			throw new Error("next middleware is undefined.");
 		}
 		const response = await this.inspect(requestInit, currentOptions, () => next.execute(url, requestInit, requestOptions));
-		inspectClaimsReplay(response, (send) => (retryUrl, retryInit) => this.inspect(retryInit, currentOptions, () => send(retryUrl, retryInit)));
+		wrapClaimsReplay(response, (send) => (retryUrl, retryInit) => this.inspect(retryInit, currentOptions, () => send(retryUrl, retryInit)));
 		return response;
 	}
 

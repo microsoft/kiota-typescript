@@ -9,6 +9,21 @@ type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 
 const challengedRequests = new WeakMap<Response, { url: URL; init: RequestInit; send: Fetch }>();
 
+/**
+ * Copies mutable bodies before Fetch can consume them.
+ * @param init - The terminal request options.
+ * @returns Replay options for supported bodies.
+ */
+export const snapshotClaimsRequest = (init: RequestInit): RequestInit | undefined => {
+	const body = init.body;
+	let savedBody = body;
+	if (body instanceof ArrayBuffer) savedBody = body.slice(0);
+	else if (ArrayBuffer.isView(body)) savedBody = new Uint8Array(new Uint8Array(body.buffer, body.byteOffset, body.byteLength));
+	else if (body instanceof URLSearchParams) savedBody = new URLSearchParams(body);
+	else if (body != null && typeof body !== "string" && !(body instanceof Blob)) return undefined;
+	return { ...init, body: savedBody, headers: new Headers(init.headers) };
+};
+
 const parseHttpUrl = (url: string, baseUrl?: string): URL | undefined => {
 	try {
 		const target = new URL(url, baseUrl);
@@ -36,24 +51,21 @@ export const getRequestOrigin = (url: string): string | undefined => resolveRequ
  * @param init - The options passed to Fetch.
  * @param send - The terminal Fetch function.
  */
-export const recordChallengedRequest = (response: Response, url: string, init: RequestInit, send: Fetch): void => {
-	if (response.status !== 401 || response.redirected !== false || !response.url) return;
+export const recordChallengedRequest = (response: Response, url: string, init: RequestInit | undefined, send: Fetch): void => {
+	if (!init || response.status !== 401 || response.redirected !== false || !response.url) return;
 	const target = resolveRequestUrl(url);
 	if (!target || target.href !== parseHttpUrl(response.url)?.href) return;
-	const body = init.body;
-	// Don't consume a stream or regenerate a multipart boundary for a retry.
-	if (body != null && typeof body !== "string" && !(body instanceof ArrayBuffer) && !ArrayBuffer.isView(body) && !(body instanceof Blob) && !(body instanceof URLSearchParams)) return;
-	challengedRequests.set(response, { url: target, init: { ...init, headers: new Headers(init.headers) }, send });
+	challengedRequests.set(response, { url: target, init, send });
 };
 
 /**
- * Keeps an inspection handler around the terminal send without rerunning request transforms.
- * @param response - The response the handler inspected.
- * @param inspect - Wraps the terminal send with inspection.
+ * Keeps a handler around the terminal send without rerunning request transforms.
+ * @param response - The response returned by the handler.
+ * @param wrap - Wraps the terminal send.
  */
-export const inspectClaimsReplay = (response: Response, inspect: (send: Fetch) => Fetch): void => {
+export const wrapClaimsReplay = (response: Response, wrap: (send: Fetch) => Fetch): void => {
 	const request = challengedRequests.get(response);
-	if (request) request.send = inspect(request.send);
+	if (request) request.send = wrap(request.send);
 };
 
 /**
@@ -85,8 +97,8 @@ export const getClaimsReplay = (response: Response, origin: string | undefined) 
 		init: request.init,
 		claims,
 		send: async (headers: Headers): Promise<Response> => {
-			// Bypass middleware so it cannot rewrite or redirect the challenged request again.
-			const retryResponse = await request.send(request.url.href, { ...request.init, headers, redirect: "manual" });
+			// Replay only through middleware that explicitly wraps the fixed terminal request.
+			const retryResponse = await request.send(request.url.href, { ...request.init, headers: Object.fromEntries(headers), redirect: "manual" });
 			challengedRequests.delete(retryResponse);
 			return retryResponse;
 		},

@@ -275,13 +275,13 @@ describe("RetryHandler.ts", () => {
 
 		it("Should return non retried response incase of maxRetries busted out", async () => {
 			dummyFetchHandler.setResponses([new Response(null, { status: 429 }), new Response("ok", { status: 200 })]);
-			const response = await handler["executeWithRetry"](requestUrl, fetchRequestInit, RetryHandlerOptions["MAX_MAX_RETRIES"], opts);
+			const response = await handler["executeWithRetry"](requestUrl, fetchRequestInit, RetryHandlerOptions["MAX_MAX_RETRIES"], opts, (url, init) => dummyFetchHandler.execute(url, init));
 			assert.equal(response.status, 429);
 		});
 
 		it("Should return succeeded response for non retry response", async () => {
 			dummyFetchHandler.setResponses([new Response("ok", { status: 200 })]);
-			const response = await handler["executeWithRetry"](requestUrl, fetchRequestInit, 0, opts);
+			const response = await handler.execute(requestUrl, fetchRequestInit);
 			assert.equal(response.status, 200);
 		});
 
@@ -295,7 +295,7 @@ describe("RetryHandler.ts", () => {
 			};
 
 			dummyFetchHandler.setResponses([new Response(null, { status: 429 }), new Response("ok", { status: 200 })]);
-			const response = await handler["executeWithRetry"](requestUrl, fetchRequestInit, 0, opts);
+			const response = await handler.execute(requestUrl, fetchRequestInit);
 			assert.equal(response.status, 429);
 		});
 
@@ -306,7 +306,7 @@ describe("RetryHandler.ts", () => {
 				const handler = new RetryHandler(opts);
 				handler.next = dummyFetchHandler;
 				dummyFetchHandler.setResponses([new Response(null, { status: 429 }), new Response(null, { status: 429 }), new Response("ok", { status: 200 })]);
-				const response = await handler["executeWithRetry"](requestUrl, fetchRequestInit, 0, opts);
+				const response = await handler.execute(requestUrl, fetchRequestInit);
 				assert.equal(response.status, 200);
 			},
 			20 * 1000,
@@ -319,7 +319,7 @@ describe("RetryHandler.ts", () => {
 				const handler = new RetryHandler(opts);
 				handler.next = dummyFetchHandler;
 				dummyFetchHandler.setResponses([new Response(null, { status: 429 }), new Response(null, { status: 429 }), new Response(null, { status: 429 }), new Response("ok", { status: 200 })]);
-				const response = await handler["executeWithRetry"](requestUrl, fetchRequestInit, 0, opts);
+				const response = await handler.execute(requestUrl, fetchRequestInit);
 				assert.equal(response.status, 429);
 			},
 			20 * 1000,

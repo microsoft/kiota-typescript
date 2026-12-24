@@ -16,6 +16,7 @@ import type { Middleware } from "../../src/middlewares/middleware";
 import { BodyInspectionOptions } from "../../src/middlewares/options/bodyInspectionOptions";
 import { HeadersInspectionOptions } from "../../src/middlewares/options/headersInspectionOptions";
 import { RedirectHandler } from "../../src/middlewares/redirectHandler";
+import { RetryHandler } from "../../src/middlewares/retryHandler";
 import { getResponse } from "../testUtils";
 import { createMockEntityFromDiscriminatorValue } from "./mockEntity";
 import { MockParseNode, MockParseNodeFactory } from "./mockParseNodeFactory";
@@ -104,6 +105,7 @@ describe("FetchRequestAdapter.ts", () => {
 			const send = vi.fn(async (url: string, init: RequestInit) => {
 				expect([...new Uint8Array(await new Response(init.body).arrayBuffer())]).toEqual([1, 2]);
 				if (new Headers(init.headers).has("Authorization")) return new Response("success", { headers: { "X-Result": "retry" } });
+				(init.body as Uint8Array).fill(0);
 				const challenge = new Response("challenge", { status: 401, headers: { "WWW-Authenticate": 'Bearer claims="test"', "X-Result": "initial" } });
 				Object.defineProperty(challenge, "url", { value: url });
 				return challenge;
@@ -128,6 +130,26 @@ describe("FetchRequestAdapter.ts", () => {
 			expect(send).toHaveBeenCalledTimes(2);
 			expect(headers.getResponseHeaders().tryGetValue("X-Result")).toEqual(["retry"]);
 			expect(new TextDecoder().decode(bodies.responseBody)).toBe("success");
+		});
+
+		it("honors the retry policy after claims authentication", async () => {
+			const send = vi.fn(async (url: string) => {
+				if (send.mock.calls.length === 1) {
+					const challenge = new Response(null, { status: 401, headers: { "WWW-Authenticate": 'Bearer claims="test"' } });
+					Object.defineProperty(challenge, "url", { value: url });
+					return challenge;
+				}
+				if (send.mock.calls.length === 2) return new Response(null, { status: 503, headers: { "Retry-After": "0" } });
+				return new Response(null, { status: 204 });
+			});
+			const provider = new AnonymousAuthenticationProvider();
+			const authenticate = vi.spyOn(provider, "authenticateRequest");
+			const info = new RequestInformation(HttpMethod.GET);
+			info.URL = "https://www.example.com/";
+			const client = new HttpClient(send, new RetryHandler());
+			await new FetchRequestAdapter(provider, undefined, undefined, client).sendNoResponseContent(info, undefined);
+			expect(send).toHaveBeenCalledTimes(3);
+			expect(authenticate).toHaveBeenCalledTimes(2);
 		});
 
 		it.each(["", "https://other.example.test/challenge", "http://www.example.com/challenge", "https://www.example.com:8443/challenge", "https://www.example.com/challenge"])("does not retry a claims challenge without matching request metadata for %j", async (responseUrl) => {

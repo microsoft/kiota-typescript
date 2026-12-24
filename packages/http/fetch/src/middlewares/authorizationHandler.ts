@@ -69,7 +69,7 @@ export class AuthorizationHandler implements Middleware {
 		const headers = new Headers(replay.init.headers);
 		headers.set(AuthorizationHandler.AUTHORIZATION_HEADER, `Bearer ${claimsToken}`);
 		span?.setAttribute("http.request.resend_count", 1);
-		if (!response.bodyUsed) await response.body?.cancel();
+		if (!response.bodyUsed) void response.body?.cancel().catch(() => undefined);
 		return await replay.send(headers);
 	}
 
