@@ -9,6 +9,7 @@ import type { RequestOption } from "@microsoft/kiota-abstractions";
 import { trace } from "@opentelemetry/api";
 
 import { getObservabilityOptionsFromRequest } from "../observabilityOptions";
+import { wrapClaimsReplay } from "../utils/claimsReplay";
 import type { Middleware } from "./middleware";
 import { BodyInspectionOptions, BodyInspectionOptionsKey } from "./options/bodyInspectionOptions";
 
@@ -51,10 +52,16 @@ export class BodyInspectionHandler implements Middleware {
 	}
 
 	private async executeInternal(url: string, requestInit: RequestInit, requestOptions: Record<string, RequestOption> | undefined, currentOptions: BodyInspectionOptions): Promise<Response> {
-		if (!this.next) {
+		const next = this.next;
+		if (!next) {
 			throw new Error("next middleware is undefined.");
 		}
+		const response = await this.inspect(requestInit, currentOptions, () => next.execute(url, requestInit, requestOptions));
+		wrapClaimsReplay(response, (send) => (retryUrl, retryInit) => this.inspect(retryInit, currentOptions, () => send(retryUrl, retryInit)));
+		return response;
+	}
 
+	private async inspect(requestInit: RequestInit, currentOptions: BodyInspectionOptions, send: () => Promise<Response>): Promise<Response> {
 		currentOptions.requestBody = undefined;
 		currentOptions.responseBody = undefined;
 
@@ -64,7 +71,7 @@ export class BodyInspectionHandler implements Middleware {
 			}
 		}
 
-		const response = await this.next.execute(url, requestInit, requestOptions);
+		const response = await send();
 
 		if (currentOptions.inspectResponseBody) {
 			if (response) {

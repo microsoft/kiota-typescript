@@ -10,6 +10,7 @@
  */
 
 import type { Middleware } from "./middleware";
+import { recordChallengedRequest, snapshotClaimsRequest } from "../utils/claimsReplay";
 
 /**
  * Middleware
@@ -29,6 +30,9 @@ export class CustomFetchHandler implements Middleware {
 	 * @inheritdoc
 	 */
 	public async execute(url: string, requestInit: RequestInit): Promise<Response> {
-		return await this.customFetch(url, requestInit);
+		const snapshot = snapshotClaimsRequest(requestInit);
+		const response = await this.customFetch(url, requestInit);
+		recordChallengedRequest(response, url, snapshot, (retryUrl, retryInit) => this.customFetch(retryUrl, retryInit));
+		return response;
 	}
 }

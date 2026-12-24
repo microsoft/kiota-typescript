@@ -13,6 +13,7 @@ import { HttpMethod, type RequestOption } from "@microsoft/kiota-abstractions";
 import { trace } from "@opentelemetry/api";
 
 import { getObservabilityOptionsFromRequest } from "../observabilityOptions";
+import { wrapClaimsReplay } from "../utils/claimsReplay";
 import type { FetchRequestInit, FetchResponse } from "../utils/fetchDefinitions";
 import { deleteRequestHeader, getRequestHeader, setRequestHeader } from "../utils/headersUtil";
 import { type Middleware } from "./middleware";
@@ -178,12 +179,12 @@ export class RetryHandler implements Middleware {
 	 * @param fetchRequestInit - The request options
 	 * @param retryAttempts - The current attempt count
 	 * @param currentOptions - The current request options for the retry handler.
-	 * @param requestOptions - The retry middleware options instance
+	 * @param send - The downstream sender
 	 * @param tracerName - The name to use for the tracer
 	 * @returns A Promise that resolves to nothing
 	 */
-	private async executeWithRetry(url: string, fetchRequestInit: FetchRequestInit, retryAttempts: number, currentOptions: RetryHandlerOptions, requestOptions?: Record<string, RequestOption>, tracerName?: string): Promise<FetchResponse> {
-		const response = await this.next?.execute(url, fetchRequestInit as RequestInit, requestOptions);
+	private async executeWithRetry(url: string, fetchRequestInit: FetchRequestInit, retryAttempts: number, currentOptions: RetryHandlerOptions, send: (url: string, init: RequestInit) => Promise<Response> | undefined, tracerName?: string): Promise<FetchResponse> {
+		const response = await send(url, fetchRequestInit as RequestInit);
 		if (!response) {
 			throw new Error("Response is undefined");
 		}
@@ -202,7 +203,7 @@ export class RetryHandler implements Middleware {
 								span.setAttribute("http.request.resend_delay", delay);
 							}
 							span.setAttribute("http.response.status_code", response.status);
-							return await this.executeWithRetry(url, fetchRequestInit, retryAttempts, currentOptions, requestOptions, tracerName);
+							return await this.executeWithRetry(url, fetchRequestInit, retryAttempts, currentOptions, send, tracerName);
 						} catch (error) {
 							span.recordException(error as Error);
 							throw error;
@@ -211,7 +212,7 @@ export class RetryHandler implements Middleware {
 						}
 					});
 				}
-				return await this.executeWithRetry(url, fetchRequestInit, retryAttempts, currentOptions, requestOptions, tracerName);
+				return await this.executeWithRetry(url, fetchRequestInit, retryAttempts, currentOptions, send, tracerName);
 			} finally {
 				if (previousAttempt === undefined) {
 					deleteRequestHeader(fetchRequestInit, RetryHandler.RETRY_ATTEMPT_HEADER);
@@ -239,11 +240,16 @@ export class RetryHandler implements Middleware {
 			currentOptions = requestOptions[RetryHandlerOptionKey] as RetryHandlerOptions;
 		}
 		const obsOptions = getObservabilityOptionsFromRequest(requestOptions);
+		const execute = async (tracerName?: string): Promise<Response> => {
+			const response = await this.executeWithRetry(url, requestInit as FetchRequestInit, retryAttempts, currentOptions, (target, init) => this.next?.execute(target, init, requestOptions), tracerName);
+			wrapClaimsReplay(response, (send) => (target, init) => this.executeWithRetry(target, init as FetchRequestInit, 0, currentOptions, send, tracerName));
+			return response;
+		};
 		if (obsOptions) {
 			return trace.getTracer(obsOptions.getTracerInstrumentationName()).startActiveSpan("retryHandler - execute", async (span) => {
 				try {
 					span.setAttribute("com.microsoft.kiota.handler.retry.enable", true);
-					return await this.executeWithRetry(url, requestInit as FetchRequestInit, retryAttempts, currentOptions, requestOptions, obsOptions.getTracerInstrumentationName());
+					return await execute(obsOptions.getTracerInstrumentationName());
 				} catch (error) {
 					span.recordException(error as Error);
 					throw error;
@@ -252,6 +258,6 @@ export class RetryHandler implements Middleware {
 				}
 			});
 		}
-		return this.executeWithRetry(url, requestInit as FetchRequestInit, retryAttempts, currentOptions, requestOptions);
+		return execute();
 	}
 }

@@ -19,6 +19,26 @@ import type { RequestOption } from "./requestOption";
 import type { ModelSerializerFunction, Parsable, SerializationWriter } from "./serialization";
 import { TimeOnly } from "./timeOnly";
 
+/**
+ * Rejects dot segments before Fetch can normalize the expanded path.
+ * @param url - The expanded URL template.
+ */
+const validateExpandedPath = (url: string): void => {
+	let start = 0;
+	let end = url.length;
+	while (start < end && url.charCodeAt(start) <= 0x20) start++;
+	while (end > start && url.charCodeAt(end - 1) <= 0x20) end--;
+
+	const [path] = url
+		.slice(start, end)
+		.replace(/[\t\r\n]/g, "")
+		.split(/[?#]/, 1);
+	const pathWithoutAuthority = path.replace(/^[a-z][a-z\d+.-]*:/i, "").replace(/^[\\/]{2}[^\\/]*/, "");
+	if (/(?:^|[\\/])(?:\.|%2e){1,2}(?=[\\/]|$)/i.test(pathWithoutAuthority)) {
+		throw new Error("The expanded URL template must not contain dot path segments.");
+	}
+};
+
 /** This class represents an abstract HTTP request. */
 export class RequestInformation implements RequestInformationSetContent {
 	/**
@@ -47,6 +67,7 @@ export class RequestInformation implements RequestInformationSetContent {
 	/**
 	 * Gets the URL of the request
 	 * @returns the url string
+	 * @throws {Error} If the expanded URL template contains a dot path segment.
 	 */
 	public get URL(): string {
 		const rawUrl = this.pathParameters[RequestInformation.raw_url_key] as string;
@@ -73,7 +94,9 @@ export class RequestInformation implements RequestInformationSetContent {
 					data[key] = this.normalizeValue(this.pathParameters[key]);
 				}
 			}
-			return StdUriTemplate.expand(this.urlTemplate, data);
+			const url = StdUriTemplate.expand(this.urlTemplate, data);
+			validateExpandedPath(url);
+			return url;
 		}
 	}
 	/** Sets the URL of the request */

@@ -10,6 +10,7 @@ import { trace } from "@opentelemetry/api";
 import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AuthorizationHandler, CompressionHandler, ObservabilityOptionKey, ObservabilityOptionsImpl } from "../../../src";
+import { CustomFetchHandler } from "../../../src/middlewares/customFetchHandler";
 import { DummyFetchHandler } from "./dummyFetchHandler";
 
 describe("AuthorizationHandler", () => {
@@ -58,13 +59,15 @@ describe("AuthorizationHandler", () => {
 		tokenProvider.getAuthorizationToken = async (_url, context) => (context?.claims === claims ? "claims-token" : "initial-token");
 		const compression = new CompressionHandler();
 		authorizationHandler.next = compression;
-		compression.next = nextMiddleware;
 		const sent: { authorization: string | null; encoding: string | null }[] = [];
-		nextMiddleware.execute = async (_url, init) => {
+		compression.next = new CustomFetchHandler(async (url, init) => {
 			const headers = new Headers(init.headers);
 			sent.push({ authorization: headers.get("Authorization"), encoding: headers.get("Content-Encoding") });
-			return sent.length === 1 ? new Response(null, { status: 401, headers: { "WWW-Authenticate": `Bearer claims="${claims}"` } }) : new Response(null, { status: 200 });
-		};
+			if (sent.length !== 1) return new Response(null, { status: 200 });
+			const response = new Response(null, { status: 401, headers: { "WWW-Authenticate": `Bearer claims="${claims}"` } });
+			Object.defineProperty(response, "url", { value: url });
+			return response;
+		});
 
 		const response = await authorizationHandler.execute("https://example.com", { method: "POST", body: "payload" });
 		expect(response.status).toBe(200);
@@ -72,6 +75,63 @@ describe("AuthorizationHandler", () => {
 			{ authorization: "Bearer initial-token", encoding: "gzip" },
 			{ authorization: "Bearer claims-token", encoding: "gzip" },
 		]);
+	});
+
+	it.each(["", "https://other.example.test/challenge", "http://example.com/challenge", "https://example.com:8443/challenge"])("does not retry a claims challenge from response URL %j", async (responseUrl) => {
+		const getAuthorizationToken = vi.spyOn(tokenProvider, "getAuthorizationToken");
+		const response = new Response(null, { status: 401, headers: { "WWW-Authenticate": 'Bearer claims="test"' } });
+		Object.defineProperty(response, "url", { value: responseUrl });
+		nextMiddleware.setResponses([response]);
+		const execute = vi.spyOn(nextMiddleware, "execute");
+
+		expect(await authorizationHandler.execute("https://example.com", { headers: {} })).toBe(response);
+		expect(getAuthorizationToken).toHaveBeenCalledTimes(1);
+		expect(execute).toHaveBeenCalledTimes(1);
+	});
+
+	it.each(["redirected", "stream"])("does not retry a challenge when the final request is %s", async (kind) => {
+		const url = "https://example.com/";
+		const challenge = new Response(null, { status: 401, headers: { "WWW-Authenticate": 'Bearer claims="test"' } });
+		Object.defineProperties(challenge, { url: { value: url }, redirected: { value: kind === "redirected" } });
+		const send = vi.fn().mockResolvedValue(challenge);
+		authorizationHandler.next = new CustomFetchHandler(send);
+		const getAuthorizationToken = vi.spyOn(tokenProvider, "getAuthorizationToken");
+		const body = kind === "stream" ? new ReadableStream() : "payload";
+
+		expect(await authorizationHandler.execute(url, { method: "POST", body })).toBe(challenge);
+		expect(send).toHaveBeenCalledTimes(1);
+		expect(getAuthorizationToken).toHaveBeenCalledTimes(1);
+	});
+
+	it("replays without waiting for challenge body cancellation", async () => {
+		const url = "https://example.com/";
+		const challenge = new Response("challenge", { status: 401, headers: { "WWW-Authenticate": 'Bearer claims="test"' } });
+		Object.defineProperty(challenge, "url", { value: url });
+		const retained = challenge.clone();
+		const success = new Response(null, { status: 200 });
+		authorizationHandler.next = new CustomFetchHandler(vi.fn().mockResolvedValueOnce(challenge).mockResolvedValueOnce(success));
+		try {
+			expect(await authorizationHandler.execute(url, {})).toBe(success);
+		} finally {
+			await retained.text();
+		}
+	});
+
+	it.skipIf(typeof document !== "undefined")("retries a same-origin claims challenge for a relative worker URL", async () => {
+		vi.stubGlobal("location", new URL("https://example.com/workers/client.js"));
+		try {
+			const getAuthorizationToken = vi.spyOn(tokenProvider, "getAuthorizationToken");
+			const challenge = new Response(null, { status: 401, headers: { "WWW-Authenticate": 'Bearer claims="test"' } });
+			Object.defineProperty(challenge, "url", { value: "https://example.com/api/messages" });
+			const success = new Response(null, { status: 200 });
+			const fetch = vi.fn().mockResolvedValueOnce(challenge).mockResolvedValueOnce(success);
+			authorizationHandler.next = new CustomFetchHandler(fetch);
+
+			expect(await authorizationHandler.execute("/api/messages", { headers: {} })).toBe(success);
+			expect(getAuthorizationToken).toHaveBeenLastCalledWith("https://example.com/api/messages", { claims: "test" });
+		} finally {
+			vi.unstubAllGlobals();
+		}
 	});
 
 	describe("observability", () => {

@@ -46,6 +46,40 @@ describe("RequestInformation", () => {
 		assert.equal(requestInformation.URL, "https://graph.microsoft.com/v1.0/users");
 	});
 
+	it.each([
+		["{+baseurl}/items/{id}", "."],
+		["/items/{+id}", ".%2E"],
+		["items/{id:1}", ".x"],
+		["//example.invalid/items{/id*}", ["item", ".."]],
+		["{+baseurl}/items/{+id}", "item\\%2e\\leaf"],
+		["{+baseurl}/items/. \t", "unused"],
+		["{+baseurl}/items/{id}", "unused", "https://example.invalid/v1.0/.."],
+	])("rejects dot segments in the expanded path of %s", (template, id, baseurl = baseUrl) => {
+		const request = new RequestInformation(HttpMethod.GET, template, { baseurl, id });
+		assert.throws(() => request.URL, "The expanded URL template must not contain dot path segments.");
+	});
+
+	it("preserves dotted identifiers, encoded path data, query values, and fragments", () => {
+		const request = new RequestInformation(HttpMethod.GET, "/items/{id}/{encoded}{?filter}#{+fragment}", {
+			id: "a..b",
+			encoded: "%2e",
+			fragment: "/../",
+		});
+		request.queryParameters["filter"] = "..";
+		assert.equal(request.URL, "/items/a..b/%252e?filter=..#/../");
+	});
+
+	it.each([false, true])("preserves an explicit URL with a dot segment (raw parameter: %s)", (useRawParameter) => {
+		const url = "https://example.invalid/items/../leaf";
+		const request = new RequestInformation();
+		if (useRawParameter) {
+			request.pathParameters[RequestInformation.raw_url_key] = url;
+		} else {
+			request.URL = url;
+		}
+		assert.equal(request.URL, url);
+	});
+
 	it("Should conserve parameters casing", () => {
 		const requestInformation = new RequestInformation();
 		requestInformation.pathParameters["BaseUrl"] = baseUrl;
