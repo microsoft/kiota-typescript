@@ -11,8 +11,8 @@ import { Span, trace } from "@opentelemetry/api";
 import { getObservabilityOptionsFromRequest } from "../observabilityOptions";
 import type { Middleware } from "./middleware";
 import type { FetchRequestInit } from "../utils/fetchDefinitions";
-import { getRequestHeader, setRequestHeader } from "../utils/headersUtil";
-import { getHttpOrigin, getRequestOrigin } from "../utils/requestOrigin";
+import { setRequestHeader } from "../utils/headersUtil";
+import { getClaimsReplay, getRequestOrigin } from "../utils/claimsReplay";
 import { BaseBearerTokenAuthenticationProvider } from "@microsoft/kiota-abstractions";
 
 export class AuthorizationHandler implements Middleware {
@@ -60,30 +60,21 @@ export class AuthorizationHandler implements Middleware {
 		if (!response) {
 			throw new Error("Response is undefined");
 		}
-		if (response.status !== 401 || !requestOrigin || requestOrigin !== getHttpOrigin(response.url)) {
-			return response;
-		}
-		const claims = this.getClaimsFromResponse(response);
-		if (!claims) {
+		const replay = getClaimsReplay(response, requestOrigin);
+		if (!replay) {
 			return response;
 		}
 		span?.addEvent("com.microsoft.kiota.handler.authorization.challenge_received");
-		const claimsToken = await this.authenticateRequest(url, claims);
-		setRequestHeader(fetchRequestInit, AuthorizationHandler.AUTHORIZATION_HEADER, `Bearer ${claimsToken}`);
+		const claimsToken = await this.authenticateRequest(replay.url, replay.claims);
+		const headers = new Headers(replay.init.headers);
+		headers.set(AuthorizationHandler.AUTHORIZATION_HEADER, `Bearer ${claimsToken}`);
 		span?.setAttribute("http.request.resend_count", 1);
-		const retryResponse = await this.next?.execute(url, fetchRequestInit as RequestInit, requestOptions);
-		if (!retryResponse) {
-			throw new Error("Response is undefined");
-		}
-		return retryResponse;
+		if (!response.bodyUsed) await response.body?.cancel();
+		return await replay.send(headers);
 	}
 
 	private authorizationIsPresent(request: FetchRequestInit | undefined): boolean {
-		if (!request) {
-			return false;
-		}
-		const authorizationHeader = getRequestHeader(request, AuthorizationHandler.AUTHORIZATION_HEADER);
-		return authorizationHeader !== undefined && authorizationHeader !== null;
+		return new Headers(request?.headers).has(AuthorizationHandler.AUTHORIZATION_HEADER);
 	}
 
 	private async authenticateRequest(url: string, claims?: string): Promise<string> {
@@ -93,22 +84,4 @@ export class AuthorizationHandler implements Middleware {
 		}
 		return await this.authenticationProvider.accessTokenProvider.getAuthorizationToken(url, additionalAuthenticationContext);
 	}
-
-	private readonly getClaimsFromResponse = (response: Response, claims?: string) => {
-		if (response.status === 401 && !claims) {
-			// avoid infinite loop, we only retry once
-			// no need to check for the content since it's an array and it doesn't need to be rewound
-			const rawAuthenticateHeader = response.headers.get("WWW-Authenticate");
-			if (rawAuthenticateHeader && /^Bearer /gi.test(rawAuthenticateHeader)) {
-				const rawParameters = rawAuthenticateHeader.replace(/^Bearer /gi, "").split(",");
-				for (const rawParameter of rawParameters) {
-					const trimmedParameter = rawParameter.trim();
-					if (/claims="[^"]+"/gi.test(trimmedParameter)) {
-						return trimmedParameter.replace(/claims="([^"]+)"/gi, "$1");
-					}
-				}
-			}
-		}
-		return undefined;
-	};
 }

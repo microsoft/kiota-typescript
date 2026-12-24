@@ -5,11 +5,11 @@
  * -------------------------------------------------------------------------------------------
  */
 
-import { type ApiError, type AuthenticationProvider, type BackingStoreFactory, InMemoryBackingStoreFactory, type DateOnly, DefaultApiError, type Duration, enableBackingStoreForParseNodeFactory, enableBackingStoreForSerializationWriterFactory, type ErrorMappings, type Parsable, type ParsableFactory, type ParseNode, type ParseNodeFactory, ParseNodeFactoryRegistry, type PrimitiveTypesForDeserialization, type PrimitiveTypesForDeserializationForCollection, type PrimitiveTypesForDeserializationType, type PrimitiveTypesForDeserializationTypeForCollection, type RequestAdapter, type RequestInformation, type ResponseHandler, type ResponseHandlerOption, ResponseHandlerOptionKey, type SerializationWriterFactory, SerializationWriterFactoryRegistry, type TimeOnly } from "@microsoft/kiota-abstractions";
+import { type ApiError, type AuthenticationProvider, type BackingStoreFactory, InMemoryBackingStoreFactory, type DateOnly, DefaultApiError, type Duration, enableBackingStoreForParseNodeFactory, enableBackingStoreForSerializationWriterFactory, type ErrorMappings, type HttpMethod, type Parsable, type ParsableFactory, type ParseNode, type ParseNodeFactory, ParseNodeFactoryRegistry, type PrimitiveTypesForDeserialization, type PrimitiveTypesForDeserializationForCollection, type PrimitiveTypesForDeserializationType, type PrimitiveTypesForDeserializationTypeForCollection, type RequestAdapter, RequestInformation, type ResponseHandler, type ResponseHandlerOption, ResponseHandlerOptionKey, type SerializationWriterFactory, SerializationWriterFactoryRegistry, type TimeOnly } from "@microsoft/kiota-abstractions";
 import { type Span, SpanStatusCode, trace } from "@opentelemetry/api";
 import { HttpClient } from "./httpClient";
 import { type ObservabilityOptions, ObservabilityOptionsImpl } from "./observabilityOptions";
-import { getHttpOrigin, getRequestOrigin } from "./utils/requestOrigin";
+import { getClaimsReplay, getReplayBodyBytes, getRequestOrigin } from "./utils/claimsReplay";
 
 /**
  * Request adapter implementation for the fetch API.
@@ -434,18 +434,14 @@ export class FetchRequestAdapter implements RequestAdapter {
 			}
 		});
 	};
-	private readonly getHttpResponseMessage = (requestInfo: RequestInformation, spanForAttributes: Span, claims?: string): Promise<Response> => {
+	private readonly getHttpResponseMessage = (requestInfo: RequestInformation, spanForAttributes: Span): Promise<Response> => {
 		return trace.getTracer(this.observabilityOptions.getTracerInstrumentationName()).startActiveSpan("getHttpResponseMessage", async (span) => {
 			try {
 				if (!requestInfo) {
 					throw new Error("requestInfo cannot be null");
 				}
 				this.setBaseUrlForRequestInformation(requestInfo);
-				const additionalContext = {} as Record<string, unknown>;
-				if (claims) {
-					additionalContext.claims = claims;
-				}
-				await this.authenticationProvider.authenticateRequest(requestInfo, additionalContext);
+				await this.authenticationProvider.authenticateRequest(requestInfo, {});
 				const request = await this.getRequestFromRequestInformation(requestInfo, spanForAttributes);
 				if (this.observabilityOptions) {
 					requestInfo.addRequestOptions([this.observabilityOptions]);
@@ -454,7 +450,7 @@ export class FetchRequestAdapter implements RequestAdapter {
 				const requestOrigin = getRequestOrigin(requestUrl);
 				let response = await this.httpClient.executeFetch(requestUrl, request, requestInfo.getRequestOptions());
 
-				response = await this.retryCAEResponseIfRequired(requestInfo, response, requestOrigin, spanForAttributes, claims);
+				response = await this.retryCAEResponseIfRequired(response, requestOrigin, spanForAttributes);
 				if (response) {
 					const responseContentLength = response.headers.get("Content-Length");
 					if (responseContentLength) {
@@ -474,41 +470,32 @@ export class FetchRequestAdapter implements RequestAdapter {
 		});
 	};
 	public static readonly authenticateChallengedEventKey = "com.microsoft.kiota.authenticate_challenge_received";
-	private readonly retryCAEResponseIfRequired = async (requestInfo: RequestInformation, response: Response, requestOrigin: string | undefined, spanForAttributes: Span, claims?: string) => {
+	private readonly retryCAEResponseIfRequired = async (response: Response, requestOrigin: string | undefined, spanForAttributes: Span) => {
 		return trace.getTracer(this.observabilityOptions.getTracerInstrumentationName()).startActiveSpan("retryCAEResponseIfRequired", async (span) => {
 			try {
-				if (response.status !== 401 || !requestOrigin || requestOrigin !== getHttpOrigin(response.url)) {
-					return response;
-				}
-				const responseClaims = this.getClaimsFromResponse(response, claims);
-				if (responseClaims) {
+				const replay = getClaimsReplay(response, requestOrigin);
+				if (replay) {
+					const requestInfo = new RequestInformation((replay.init.method ?? "GET") as HttpMethod);
+					requestInfo.URL = replay.url;
+					requestInfo.content = await getReplayBodyBytes(replay.init.body);
+					new Headers(replay.init.headers).forEach((value, name) => {
+						if (name !== "authorization") requestInfo.headers.add(name, value);
+					});
+					await this.authenticationProvider.authenticateRequest(requestInfo, { claims: replay.claims });
+					const headers = new Headers();
+					requestInfo.headers.forEach((_, name) => {
+						headers.set(name, this.foldHeaderValue(requestInfo.headers.tryGetValue(name)));
+					});
 					span.addEvent(FetchRequestAdapter.authenticateChallengedEventKey);
 					spanForAttributes.setAttribute("http.request.resend_count", 1);
 					await this.purgeResponseBody(response);
-					return await this.getHttpResponseMessage(requestInfo, spanForAttributes, responseClaims);
+					return await replay.send(headers);
 				}
 				return response;
 			} finally {
 				span.end();
 			}
 		});
-	};
-	private readonly getClaimsFromResponse = (response: Response, claims?: string) => {
-		if (response.status === 401 && !claims) {
-			// avoid infinite loop, we only retry once
-			// no need to check for the content since it's an array and it doesn't need to be rewound
-			const rawAuthenticateHeader = response.headers.get("WWW-Authenticate");
-			if (rawAuthenticateHeader && /^Bearer /gi.test(rawAuthenticateHeader)) {
-				const rawParameters = rawAuthenticateHeader.replace(/^Bearer /gi, "").split(",");
-				for (const rawParameter of rawParameters) {
-					const trimmedParameter = rawParameter.trim();
-					if (/claims="[^"]+"/gi.test(trimmedParameter)) {
-						return trimmedParameter.replace(/claims="([^"]+)"/gi, "$1");
-					}
-				}
-			}
-		}
-		return undefined;
 	};
 	private readonly setBaseUrlForRequestInformation = (requestInfo: RequestInformation): void => {
 		requestInfo.pathParameters.baseurl = this.baseUrl;

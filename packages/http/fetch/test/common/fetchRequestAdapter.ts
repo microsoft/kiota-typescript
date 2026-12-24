@@ -10,6 +10,12 @@ import { assert, describe, expect, it, vi } from "vitest";
 
 import { FetchRequestAdapter } from "../../src/fetchRequestAdapter";
 import { HttpClient } from "../../src/httpClient";
+import { BodyInspectionHandler } from "../../src/middlewares/bodyInspectionHandler";
+import { HeadersInspectionHandler } from "../../src/middlewares/headersInspectionHandler";
+import type { Middleware } from "../../src/middlewares/middleware";
+import { BodyInspectionOptions } from "../../src/middlewares/options/bodyInspectionOptions";
+import { HeadersInspectionOptions } from "../../src/middlewares/options/headersInspectionOptions";
+import { RedirectHandler } from "../../src/middlewares/redirectHandler";
 import { getResponse } from "../testUtils";
 import { createMockEntityFromDiscriminatorValue } from "./mockEntity";
 import { MockParseNode, MockParseNodeFactory } from "./mockParseNodeFactory";
@@ -34,9 +40,8 @@ type TestEnum = (typeof TestEnumObject)[keyof typeof TestEnumObject];
 describe("FetchRequestAdapter.ts", () => {
 	describe("getClaimsFromResponse", () => {
 		it("should get claims from response header", async () => {
-			const mockHttpClient = new HttpClient();
 			let executeFetchCount = 0;
-			mockHttpClient.executeFetch = async (url: string, requestInit: RequestInit, requestOptions?: Record<string, RequestOption>) => {
+			const mockHttpClient = new HttpClient(async (url) => {
 				let response = new Response(null, {
 					status: 204,
 				} as ResponseInit);
@@ -44,12 +49,12 @@ describe("FetchRequestAdapter.ts", () => {
 					response = new Response("", {
 						status: 401,
 					} as ResponseInit);
-					Object.defineProperty(response, "url", { value: "https://www.example.com/challenge" });
+					Object.defineProperty(response, "url", { value: url });
 					response.headers.set("WWW-authenticate", 'Bearer realm="", authorization_uri="https://login.microsoftonline.com/common/oauth2/authorize", client_id="00000003-0000-0000-c000-000000000000", error="insufficient_claims", claims="eyJhY2Nlc3NfdG9rZW4iOnsibmJmIjp7ImVzc2VudGlhbCI6dHJ1ZSwgInZhbHVlIjoiMTY1MjgxMzUwOCJ9fX0="');
 				}
 				executeFetchCount++;
 				return Promise.resolve(response);
-			};
+			});
 			const requestAdapter = new FetchRequestAdapter(new AnonymousAuthenticationProvider(), undefined, undefined, mockHttpClient);
 			const requestInformation = new RequestInformation();
 			requestInformation.URL = "https://www.example.com";
@@ -58,11 +63,78 @@ describe("FetchRequestAdapter.ts", () => {
 			assert.equal(executeFetchCount, 2);
 		});
 
-		it.each(["", "https://other.example.test/challenge", "http://www.example.com/challenge", "https://www.example.com:8443/challenge"])("does not retry a claims challenge from response URL %j", async (responseUrl) => {
-			const mockHttpClient = new HttpClient();
+		it("retries the final GET after a managed redirect", async () => {
+			const original = "https://www.example.com/start";
+			const final = "https://www.example.com/final";
+			const requests: unknown[] = [];
+			const fetch = vi.fn(async (url: string, init: RequestInit) => {
+				requests.push([url, init.method, init.body, new Headers(init.headers).get("Content-Type")]);
+				if (url === original) return new Response(null, { status: 303, headers: { Location: final } });
+				if (requests.length === 3) return new Response(null, { status: 204 });
+				const response = new Response(null, { status: 401, headers: { "WWW-Authenticate": 'Bearer claims="test"' } });
+				Object.defineProperty(response, "url", { value: url });
+				return response;
+			});
+			const provider = new AnonymousAuthenticationProvider();
+			const authenticate = vi.spyOn(provider, "authenticateRequest");
+			const adapter = new FetchRequestAdapter(provider, undefined, undefined, new HttpClient(fetch, new RedirectHandler()));
+			const info = new RequestInformation(HttpMethod.POST);
+			info.URL = original;
+			info.content = new Uint8Array([1]).buffer;
+			info.headers.add("Content-Type", "application/octet-stream");
+
+			await adapter.sendNoResponseContent(info, undefined);
+
+			expect(requests).toEqual([
+				[original, "POST", info.content, "application/octet-stream"],
+				[final, "GET", undefined, null],
+				[final, "GET", undefined, null],
+			]);
+			expect(authenticate).toHaveBeenCalledTimes(2);
+			expect(authenticate.mock.calls[1][0].URL).toBe(final);
+		});
+
+		it("authenticates the exact replay bytes and inspects the retried response", async () => {
+			const transform: Middleware = {
+				execute: vi.fn(async (url, init, options) => {
+					init.body = new Uint8Array([0, 1, 2, 0]).subarray(1, 3);
+					return await transform.next!.execute(url, init, options);
+				}),
+			};
+			const send = vi.fn(async (url: string, init: RequestInit) => {
+				expect([...new Uint8Array(await new Response(init.body).arrayBuffer())]).toEqual([1, 2]);
+				if (new Headers(init.headers).has("Authorization")) return new Response("success", { headers: { "X-Result": "retry" } });
+				const challenge = new Response("challenge", { status: 401, headers: { "WWW-Authenticate": 'Bearer claims="test"', "X-Result": "initial" } });
+				Object.defineProperty(challenge, "url", { value: url });
+				return challenge;
+			});
+			const bodies = new BodyInspectionOptions({ inspectResponseBody: true });
+			const headers = new HeadersInspectionOptions({ inspectResponseHeaders: true });
+			const client = new HttpClient(send, transform, new HeadersInspectionHandler(), new BodyInspectionHandler());
+			const provider = new AnonymousAuthenticationProvider();
+			vi.spyOn(provider, "authenticateRequest").mockImplementation(async (request, context) => {
+				if (context?.claims) {
+					expect([...new Uint8Array(request.content!)]).toEqual([1, 2]);
+					request.headers.add("Authorization", "Bearer replay");
+				}
+			});
+			const info = new RequestInformation(HttpMethod.POST);
+			info.URL = "https://www.example.com/";
+			info.addRequestOptions([bodies, headers]);
+
+			await new FetchRequestAdapter(provider, undefined, undefined, client).sendNoResponseContent(info, undefined);
+
+			expect(transform.execute).toHaveBeenCalledTimes(1);
+			expect(send).toHaveBeenCalledTimes(2);
+			expect(headers.getResponseHeaders().tryGetValue("X-Result")).toEqual(["retry"]);
+			expect(new TextDecoder().decode(bodies.responseBody)).toBe("success");
+		});
+
+		it.each(["", "https://other.example.test/challenge", "http://www.example.com/challenge", "https://www.example.com:8443/challenge", "https://www.example.com/challenge"])("does not retry a claims challenge without matching request metadata for %j", async (responseUrl) => {
 			const response = new Response(null, { status: 401, headers: { "WWW-Authenticate": 'Bearer claims="test"' } });
 			Object.defineProperty(response, "url", { value: responseUrl });
-			const executeFetch = vi.spyOn(mockHttpClient, "executeFetch").mockResolvedValue(response);
+			const executeFetch = vi.fn().mockResolvedValue(response);
+			const mockHttpClient = new HttpClient(executeFetch);
 			const authProvider = new AnonymousAuthenticationProvider();
 			const authenticateRequest = vi.spyOn(authProvider, "authenticateRequest");
 			const requestAdapter = new FetchRequestAdapter(authProvider, undefined, undefined, mockHttpClient);
