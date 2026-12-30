@@ -425,4 +425,16 @@ describe("JsonParseNode", () => {
 		assert.isTrue("testUnionObject" in result);
 		assert.equal(JSON.stringify(result["testUnionObject"]), JSON.stringify(barResponse));
 	});
+
+	it("escapes special characters in writeGuidValue", () => {
+		const writer = new JsonSerializationWriter();
+		const rawValue = '00000000-0000-0000-0000-000000000000","extra":true,"x":"';
+		writer.writeObjectValue("", {}, (w) => {
+			w.writeGuidValue("id", rawValue as unknown as Parameters<typeof w.writeGuidValue>[1]);
+		});
+		const content = new TextDecoder().decode(writer.getSerializedContent());
+		const parsed = JSON.parse(content);
+		assert.deepEqual(Object.keys(parsed), ["id"]);
+		assert.equal(parsed.id, rawValue);
+	});
 });
