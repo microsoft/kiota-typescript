@@ -73,7 +73,7 @@ export class JsonSerializationWriter implements SerializationWriter {
 		if (this.shouldWriteValueOrNull(key, value)) {
 			key && this.writePropertyName(key);
 
-			this.writer.push(`"${value}"`);
+			this.writer.push(JSON.stringify(value));
 			key && this.writer.push(JsonSerializationWriter.propertySeparator);
 		}
 	};
